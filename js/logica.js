@@ -269,6 +269,60 @@ export function primaSettimanaLibera(data, s, chiuse) {
   return completa(data, s, ultima, chiuse) ? Math.min(ultima + 1, n - 1) : ultima;
 }
 
+// ---------- progressi ----------
+// 1RM della settimana w contro la settimana normale precedente (come la v22)
+export function confronta(sed, k, w) {
+  const scar = i => isScaricoLabel(sed.settimane[i]);
+  const ex = sed.esercizi[k], cur = ex.weeks[w];
+  if (isEmpty(cur)) return null;
+  const prima = compilate(ex, w);
+  const base = prima.find(h => !scar(h.i));
+  const a = e1rm(cur.peso, cur.reps), b = base && e1rm(base.peso, base.reps);
+  const storia = [{ i: w, ...cur }, ...prima].filter(h => !scar(h.i) && isClean(h.peso) && isClean(h.reps))
+    .map(h => e1rm(h.peso, h.reps)).filter(Boolean);
+  const stallo = storia.length >= 3 && storia[0] <= storia[1] * 1.005 && storia[1] <= storia[2] * 1.005;
+  return { a, b, d: a && b ? (a - b) / b * 100 : null, stallo, man: !(isClean(cur.peso) && isClean(cur.reps)), cur };
+}
+// badge: 'st' stallo · 'nuovo' · 'up' (>1%) · 'dn' (<−1%) · 'eq'
+export function esito(r) {
+  if (r.stallo) return 'st';
+  if (r.d == null) return 'nuovo';
+  return r.d > 1 ? 'up' : r.d < -1 ? 'dn' : 'eq';
+}
+// punti del grafico 1RM di un esercizio
+export function serie1RM(sed, k) {
+  return sed.esercizi[k].weeks.map((w, i) => {
+    if (isEmpty(w)) return null;
+    const e = e1rm(w.peso, w.reps), kgs = leggiKg(w.peso).v.filter(x => x != null);
+    return e ? { i, v: e, lab: kgs.length ? fmt(Math.max(...kgs)) : null, sc: isScaricoLabel(sed.settimane[i]), man: !(isClean(w.peso) && isClean(w.reps)) } : null;
+  }).filter(Boolean);
+}
+// carico settimanale sRPE = somma di RPE × minuti delle sedute (accetta "5,5")
+export function caricoSettimanale(sedute) {
+  const n = sedute[0].settimane.length;
+  return Array.from({ length: n }, (_, w) => sedute.reduce((a, sed) => {
+    const v = (sed.sessione || [])[w] || {};
+    return a + ((toNum(v.rpe) || 0) * (toNum(v.durata) || 0));
+  }, 0));
+}
+// rapporto della settimana w con la media delle ultime 4 (w compresa, solo settimane con carico)
+export function rapportoCarico(carico, w) {
+  const ult = carico.slice(Math.max(0, w - 3), w + 1).filter(Boolean);
+  const media = ult.length ? ult.reduce((a, b) => a + b, 0) / ult.length : 0;
+  const r = media && carico[w] ? carico[w] / media : null;
+  const zona = r == null ? '' : r > 1.5 ? 'rosso' : r > 1.3 ? 'arancio' : r >= 0.8 ? 'verde' : 'basso';
+  return { r, zona };
+}
+export function sonnoMedio(sedute) {
+  return sedute[0].settimane.map((_, w) => {
+    const v = sedute.map(sed => toNum(((sed.sessione || [])[w] || {}).sonno)).filter(x => x > 0);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  });
+}
+export function pesoCorporeo(sedute) {
+  return sedute[0].settimane.map((_, w) => { const v = toNum((sedute[0].peso || [])[w]); return v > 20 ? v : null; });
+}
+
 // primo esercizio non fatto (da cui ripartire aprendo una seduta)
 export function primoNonFatto(data, s, w) {
   const f = data[s].esercizi.findIndex(e => isEmpty(e.weeks[w]));
