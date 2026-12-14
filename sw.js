@@ -1,7 +1,7 @@
 // Service worker: l'app si apre anche senza rete.
 // File dell'app: dalla cache subito, aggiornati in background (alla prossima apertura sono nuovi).
 // Le chiamate al Google Foglio non passano mai dalla cache.
-const VERSIONE = 'v1';
+const VERSIONE = 'v202612141506';
 const CACHE = 'allenamento-' + VERSIONE;
 const FILE = ['./', './index.html', './css/app.css', './js/app.js', './js/logica.js', './js/sync.js',
   './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
