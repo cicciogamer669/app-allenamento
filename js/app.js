@@ -53,10 +53,22 @@ function scegli() {
 
 function schermataChiave() {
   $('#hdr').innerHTML = '<div class="hrow"><div class="htit"><small>Allenamento</small><b>Collega il foglio</b></div></div>';
-  $('#main').innerHTML = `<div class="card"><p>Apri sul telefono il <b>link di configurazione</b> che ti è stato dato (contiene la chiave), oppure incolla qui la chiave.</p>
+  $('#main').innerHTML = `<div class="card"><p>Se hai appena copiato la chiave da Safari, tocca <b>Incolla chiave</b>.</p>
+    <div class="btns"><button class="save" data-a="incollaChiave">📋 Incolla chiave</button></div>
+    <p class="nota2">Oppure riapri il link di configurazione, o scrivi la chiave qui:</p>
     <input id="kin" class="nota" placeholder="Chiave" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <div class="btns"><button class="save" data-a="salvaChiave">Collega</button></div></div>`;
+    <div class="btns"><button class="sec" data-a="salvaChiave">Collega</button></div>
+    <div class="st" id="kst"></div></div>`;
   $('#tabbar').hidden = true;
+}
+// aperta in Safari (non dall'icona): guida per installarla sulla schermata Home
+const installata = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+function guidaInstalla() {
+  if (SY.demo || installata() || sessionStorage.getItem('guida-no')) return '';
+  return `<div class="guida"><b>Installa l'app sul telefono</b>
+    <ol><li>Tocca <b>Copia chiave</b> qui sotto</li><li>Tocca <b>Condividi</b> <span class="ico">⬆︎</span> → <b>Aggiungi alla schermata Home</b></li>
+    <li>Apri l'app dall'icona: se chiede la chiave, tocca <b>Incolla chiave</b></li></ol>
+    <div class="btns"><button class="save" data-a="copiaChiave">Copia chiave</button><button class="sec" data-a="noGuida">Più tardi</button></div></div>`;
 }
 
 // ================= RENDER =================
@@ -110,7 +122,7 @@ function drawSync() {
 function renderOggi() {
   const sd = sed(), es = sd.esercizi;
   if (IDX >= es.length) IDX = 0;
-  let h = '';
+  let h = guidaInstalla();
   const st = D().stato;
   if (st.saltata && D().sedute[st.saltata.s]) {
     const ss = D().sedute[st.saltata.s], qui = S === st.saltata.s && W === st.saltata.w;
@@ -514,7 +526,19 @@ const AZ = {
   apriDa(b) { S = +b.dataset.s; W = +b.dataset.w; IDX = L.primoNonFatto(D().sedute, S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
   tab(b) { tab(b.dataset.t); },
   okRif() { SY.rifiutate = []; drawSync(); },
-  async salvaChiave() { const k = $('#kin').value.trim(); if (k.length < 32) return alert('Chiave non valida'); await impostaChiave(k); location.reload(); },
+  async salvaChiave() { const k = $('#kin').value.trim(); if (!/^[\w-]{32,}$/.test(k)) return alert('Chiave non valida'); await impostaChiave(k); location.reload(); },
+  async incollaChiave() {
+    let t = '';
+    try { t = (await navigator.clipboard.readText()).trim(); } catch (e) {}
+    const k = (t.match(/k=([\w-]{32,})/) || [])[1] || (/^[\w-]{32,}$/.test(t) ? t : '');
+    if (!k) { $('#kst').innerHTML = '<span class="err">Negli appunti non c\'è una chiave: copiala di nuovo da Safari.</span>'; return; }
+    await impostaChiave(k); location.reload();
+  },
+  async copiaChiave(b) {
+    try { await navigator.clipboard.writeText(SY.chiave); b.textContent = '✓ Copiata'; }
+    catch (e) { prompt('Copia questa chiave:', SY.chiave); }
+  },
+  noGuida() { sessionStorage.setItem('guida-no', '1'); renderOggi(); },
 };
 function tab(t) { flush(); recStop(); TAB = t; render(); scrollTo(0, 0); }
 function flash(m) { const st = $('#st'); if (st) { st.innerHTML = m + ' · prossimo esercizio'; st.classList.add('flash'); } }
