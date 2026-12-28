@@ -127,6 +127,9 @@ function renderOggi() {
   const sd = sed(), es = sd.esercizi;
   if (IDX >= es.length) IDX = 0;
   let h = guidaInstalla();
+  const nW = sd.settimane.length;
+  if (!conclusa() && W === nW - 1) h += `<div class="avviso"><div><b>📅 Ultima settimana della scheda</b><span>Il PT è in ritardo con la scheda nuova? Aggiungi una settimana o chiudi il blocco.</span></div>
+    <div class="btns"><button class="sec" data-a="piuSett">+ WEEK ${nW + 1}</button><button class="sec verde" data-a="concludi">🏁 Concludi</button></div></div>`;
   if (conclusa()) h += `<div class="salt fine"><span>🏁 Scheda conclusa a <b>${esc(sd.settimane[conclusa().w])}</b></span><button class="sec" data-a="vediFine">Riepilogo</button></div>`;
   const st = D().stato;
   if (st.saltata && D().sedute[st.saltata.s]) {
@@ -152,6 +155,7 @@ function renderSessione() {
     <div class="sh"><div class="cnt"><b>${f}/${n}</b><span>${f === n ? 'completa 💪' : chiusa ? 'chiusa qui' : 'esercizi'}</span></div>
       ${TIMER ? (timerQui ? '<span class="tt2" id="tt2"></span><button class="stop" data-a="stopT">■ Stop</button>' : '') : '<button class="start" data-a="startT">▶ Inizia</button>'}
       <button class="menu" data-a="menu">${MENU ? '✕' : '☰'}</button></div>
+    <div class="prog"><i style="width:${n ? Math.round(f / n * 100) : 0}%"></i></div>
     ${f > 0 && f < n && !chiusa ? '<button class="chiudi" data-a="chiudiQui">✓ Chiudi seduta qui</button>' : ''}
     ${chiusa && f < n ? '<button class="skip" data-a="riapri">↺ Riapri questa seduta</button>' : ''}
     <div class="smenu" ${MENU ? '' : 'hidden'}>
@@ -178,13 +182,19 @@ function renderConclusa() {
     `<span class="badge ${x.d > 1 ? 'b-up' : x.d < -1 ? 'b-dn' : 'b-eq'}">${x.d > 1 ? '↑' : x.d < -1 ? '↓' : '='} ${pc(x.d)}</span></div>`;
   const top = r.esercizi.filter(x => x.d > 1).slice(0, 5), giu = r.esercizi.filter(x => x.d < -1).slice(-3).reverse();
   const quando = c.quando ? new Date(c.quando).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : '';
-  return `<div class="card fine">
-      <div class="t"><b>🏁 Blocco ${esc(D().scheda)} concluso</b></div>
-      <div class="nota2">Terminato a <b>${esc(lab[c.w])}</b>${quando ? ' il ' + esc(quando) : ''}. In attesa della scheda nuova del PT.</div>
+  return `<div class="hero">
+      <div class="hero-ico">🏁</div>
+      <b>Blocco ${esc(D().scheda)} concluso</b>
+      <span>Terminato a <b>${esc(lab[c.w])}</b>${quando ? ' il ' + esc(quando) : ''}. In attesa della scheda nuova del PT.</span>
+      <button class="save" data-a="condividi">📤 Manda il riepilogo al PT</button>
     </div>
     <div class="kpi"><div><b>${r.settimane}</b><span>settimane</span></div><div><b>${r.fatte}</b><span>sedute fatte</span></div><div><b>${r.complete}</b><span>complete</span></div></div>
     <div class="kpi"><div><b class="verde">${r.migliorati}</b><span>↑ esercizi migliorati</span></div><div><b>${r.esercizi.length - r.migliorati - r.calati}</b><span>= stabili</span></div><div><b class="rosso">${r.calati}</b><span>↓ calati</span></div></div>
-    ${r.carico ? `<div class="nota2">Carico totale del blocco: <b>${Math.round(r.carico)} UA</b> (sRPE)</div>` : ''}
+    <div class="box mini2">
+      ${r.carico ? `<div><span>Carico totale (sRPE)</span><b>${Math.round(r.carico)} UA</b></div>` : ''}
+      ${r.peso ? `<div><span>Peso corporeo</span><b>${L.fmt(r.peso.da)} → ${L.fmt(r.peso.a)} kg</b></div>` : ''}
+      <div><span>Record personali</span><b>🏆 ${r.record.length}</b></div>
+    </div>
     ${top.length ? `<div class="sez">I migliori progressi (1RM stimato, prima → ultima settimana)</div><div class="lst">${top.map(riga).join('')}</div>` : ''}
     ${giu.length ? `<div class="sez">Da tenere d'occhio</div><div class="lst">${giu.map(riga).join('')}</div>` : ''}
     <div class="btns"><button class="sec" data-a="vediSedute">Apri le sedute</button><button class="sec" data-a="tab" data-t="prog">Progressi</button></div>
@@ -245,7 +255,7 @@ function renderEsercizio(k) {
   const rec = ex.rec ? recLabel(ex.rec) : '2:00';
   return `<div class="card" id="card">
     <div class="t"><b>${esc(ex.nome)}</b><span class="target">${esc(cur.target || '')}</span></div>
-    <div class="meta"><span>${esc(ex.zona)}</span>${tr}</div>
+    <div class="meta"><span>${esc(ex.zona)}</span>${tr}${filled && L.isRecord(ex, W, sd.settimane) ? '<span class="pr">🏆 Record</span>' : ''}</div>
     <div class="rec">Recupero <b>${esc(ex.rec ? recLabel(ex.rec) : '–')}</b><button class="rt" id="rt" data-a="recT">⏱ ${rec}</button></div>
     ${prev ? `<div class="prev">${esc(sd.settimane[prev.i])}: <span>${esc(prev.peso || '–')} kg × ${esc(prev.reps || '–')}</span>${prev.nota ? ' · ' + esc(prev.nota) : ''}</div>` : ''}
     <div class="sug ${sg.cls}">${sg.righe.join('<br>')}${sg.nota ? `<div class="x">${sg.nota}</div>` : ''}</div>
@@ -296,7 +306,7 @@ function salva(auto) {
   DIRTY = false;
   const st = D().stato;
   if (st.saltata && st.saltata.s === S && st.saltata.w === W && completa(S, W)) accoda({ t: 'saltata', s: S, w: W, on: false });
-  MSG = `✓ Salvato: ${esc(r.peso)} kg × ${esc(r.reps)}`;
+  MSG = `✓ Salvato: ${esc(r.peso)} kg × ${esc(r.reps)}` + (L.isRecord(ex, W, sd.settimane) ? ' · <b class="pr">🏆 Nuovo record!</b>' : '');
   return true;
 }
 // salva se modificato (cambio esercizio, cambio pagina, app chiusa)
@@ -442,7 +452,8 @@ function renderProg() {
         eq: '<span class="badge b-eq">= stabile</span>' }[e];
       if (e === 'st') st++; else if (e === 'up') su++; else if (e === 'dn') giu++; else if (e === 'eq') ug++;
       const id = s + '_' + k, aperto = GRAF.has(id);
-      blocco += `<div class="li" data-a="graf" data-id="${id}"><div class="n"><b>${esc(ex.nome)}</b><span>${esc(r.cur.peso)} kg × ${esc(r.cur.reps)}${r.man ? ' · scritto a mano' : ''}</span></div>${b}</div>` +
+      const pr = L.isRecord(ex, W, sd.settimane) ? ' 🏆' : '';
+      blocco += `<div class="li" data-a="graf" data-id="${id}"><div class="n"><b>${esc(ex.nome)}${pr}</b><span>${esc(r.cur.peso)} kg × ${esc(r.cur.reps)}${r.man ? ' · scritto a mano' : ''}</span></div>${b}</div>` +
         (aperto ? `<div class="lgx">${lineaSVG(L.serie1RM(sd, k), sd.settimane.length, { lab: sd.settimane })}
           <div class="nota2">Linea = 1RM stimato · numero = peso più alto · viola = scarico · sbiadito = scritto a mano</div></div>` : '');
     });
@@ -479,7 +490,7 @@ function renderStor() {
     </table></div>
     <div class="nota2">✓ completa · 3/7 iniziata · – non fatta. Tocca una casella per aprire quella seduta.</div>
     ${conclusa() ? `<div class="nota2">🏁 Scheda conclusa a <b>${esc(lab[conclusa().w])}</b>.</div><button class="skip" data-a="riapriScheda">↺ Riapri la scheda</button>`
-      : '<button class="skip fine" data-a="concludi">🏁 Termina qui e concludi la scheda</button>'}`;
+      : `<button class="skip" data-a="piuSett">＋ Aggiungi una settimana (WEEK ${lab.length + 1})</button><button class="skip fine" data-a="concludi">🏁 Termina qui e concludi la scheda</button>`}`;
 }
 
 // ================= AZIONI =================
@@ -565,6 +576,19 @@ const AZ = {
   riapriScheda() {
     if (!confirm('Riaprire la scheda e continuare ad allenarti?')) return;
     accoda({ t: 'conclusa', w: 0, on: false }); VEDI = false; scegli(); render(); scrollTo(0, 0);
+  },
+  piuSett() {
+    const n = D().sedute[0].settimane.length + 1;
+    if (!confirm(`Aggiungere WEEK ${n} al foglio?\nCopia i target dell'ultima settimana normale (il PT li può cambiare sul foglio).`)) return;
+    flush();
+    accoda({ t: 'settimana', w: 0, n });
+    MSGSESS = `✓ WEEK ${n} aggiunta`; render();
+  },
+  async condividi(b) {
+    const c = conclusa(), lab = D().sedute[0].settimane;
+    const t = L.testoRiepilogo(D().scheda, lab, c.w, L.riepilogoScheda(D().sedute, c.w, chiuse()));
+    try { if (navigator.share) { await navigator.share({ text: t }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(t); b.textContent = '✓ Copiato: incollalo su WhatsApp'; } catch (e) { prompt('Copia il riepilogo:', t); }
   },
   vediSedute() { VEDI = true; scegli(); render(); scrollTo(0, 0); },
   vediFine() { flush(); recStop(); VEDI = false; render(); scrollTo(0, 0); },

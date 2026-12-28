@@ -1,3 +1,4 @@
+import { aggiungiSettimanaLocale } from './logica.js';
 // Dati sul telefono (IndexedDB) + sincronizzazione con il Google Foglio (API Apps Script).
 // L'interfaccia legge e scrive SOLO qui: il foglio viene aggiornato in background, con coda e retry.
 
@@ -48,6 +49,8 @@ export function applicaLocale(dati, op) {
     const key = op.s + '-' + op.w;
     dati.stato.chiuse = dati.stato.chiuse.filter(x => x !== key);
     if (op.on) dati.stato.chiuse.push(key);
+  } else if (op.t === 'settimana') {
+    aggiungiSettimanaLocale(dati.sedute, op.n);
   } else if (op.t === 'conclusa') {
     dati.stato.conclusa = op.on ? { w: op.w, quando: op.quando } : null;
   }

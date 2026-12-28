@@ -350,16 +350,64 @@ export function riepilogoScheda(data, wFine, chiuse) {
   const carico = caricoSettimanale(data).slice(0, wFine + 1).reduce((a, b) => a + b, 0);
   const esercizi = [];
   data.forEach(sed => sed.esercizi.forEach(ex => {
+    // solo dati salvati dall'app: quelli scritti a mano davano cali e salti falsi
     const pts = ex.weeks.slice(0, wFine + 1).map((w, i) => ({ i, w }))
-      .filter(x => !isEmpty(x.w) && !isScaricoLabel(lab[x.i]))
+      .filter(x => !isEmpty(x.w) && !isScaricoLabel(lab[x.i]) && isClean(x.w.peso) && isClean(x.w.reps))
       .map(x => ({ i: x.i, v: e1rm(x.w.peso, x.w.reps) })).filter(x => x.v);
     if (pts.length < 2) return;
     const a = pts[0], b = pts[pts.length - 1];
     esercizi.push({ seduta: sed.id, nome: ex.nome, da: a.v, a: b.v, wDa: a.i, wA: b.i, d: (b.v - a.v) / a.v * 100 });
   }));
   esercizi.sort((x, y) => y.d - x.d);
+  const pc = pesoCorporeo(data).slice(0, wFine + 1).map((v, i) => ({ v, i })).filter(x => x.v != null);
+  const peso = pc.length >= 2 ? { da: pc[0].v, a: pc[pc.length - 1].v, wDa: pc[0].i, wA: pc[pc.length - 1].i } : null;
+  const record = [];
+  data.forEach(sed => sed.esercizi.forEach(ex => {
+    for (let w = 0; w <= wFine; w++) if (isRecord(ex, w, lab)) { record.push({ seduta: sed.id, nome: ex.nome, w }); }
+  }));
   return {
-    fatte, complete, settimane: settimane.size, carico,
+    fatte, complete, settimane: settimane.size, carico, peso, record,
     esercizi, migliorati: esercizi.filter(x => x.d > 1).length, calati: esercizi.filter(x => x.d < -1).length,
   };
+}
+
+// ---------- record personali ----------
+// la settimana w è un record se il suo 1RM stimato (dati dell'app, no scarico) supera tutte le settimane prima
+export function isRecord(ex, w, settimane) {
+  const cur = ex.weeks[w];
+  if (!cur || isEmpty(cur) || !isClean(cur.peso) || !isClean(cur.reps) || isScaricoLabel(settimane[w])) return false;
+  const v = e1rm(cur.peso, cur.reps);
+  if (!v) return false;
+  const prima = compilate(ex, w).filter(h => !isScaricoLabel(settimane[h.i]) && isClean(h.peso) && isClean(h.reps)).map(h => e1rm(h.peso, h.reps)).filter(Boolean);
+  return prima.length > 0 && v > Math.max(...prima) * 1.001;
+}
+
+// ---------- settimane aggiunte (uguale a quello che fa il foglio) ----------
+// nuova settimana "WEEK n" con i target dell'ultima settimana normale, dati vuoti
+export function aggiungiSettimanaLocale(data, fino) {
+  while (data[0].settimane.length < fino) {
+    const lab = data[0].settimane, n = lab.length;
+    let src = n - 1; while (src > 0 && isScaricoLabel(lab[src])) src--;
+    data.forEach(sed => {
+      sed.settimane = [...sed.settimane, 'WEEK ' + (n + 1)];
+      sed.esercizi.forEach(e => e.weeks.push({ target: e.weeks[src].target, peso: '', reps: '', nota: '' }));
+      sed.sessione = [...(sed.sessione || []), { sonno: '', rpe: '', durata: '' }];
+      sed.peso = [...(sed.peso || []), ''];
+    });
+  }
+}
+
+// ---------- testo del riepilogo da mandare al PT ----------
+export function testoRiepilogo(nomeScheda, lab, wFine, r) {
+  const pc = d => (d > 0 ? '+' : '') + d.toFixed(0) + '%';
+  const righe = [`🏁 Blocco ${nomeScheda} concluso a ${lab[wFine]}`,
+    `${r.settimane} settimane · ${r.fatte} sedute (${r.complete} complete)`];
+  if (r.carico) righe.push(`Carico totale: ${Math.round(r.carico)} UA`);
+  if (r.peso) righe.push(`Peso corporeo: ${fmt(r.peso.da)} → ${fmt(r.peso.a)} kg`);
+  righe.push(`Esercizi: ↑ ${r.migliorati} · = ${r.esercizi.length - r.migliorati - r.calati} · ↓ ${r.calati}`);
+  const top = r.esercizi.filter(x => x.d > 1).slice(0, 5);
+  if (top.length) { righe.push('', 'Progressi migliori (1RM stimato):'); top.forEach(x => righe.push(`• ${x.nome}: ${fmt(x.da)} → ${fmt(x.a)} kg (${pc(x.d)})`)); }
+  const giu = r.esercizi.filter(x => x.d < -1);
+  if (giu.length) { righe.push('', 'In calo:'); giu.forEach(x => righe.push(`• ${x.nome}: ${fmt(x.da)} → ${fmt(x.a)} kg (${pc(x.d)})`)); }
+  return righe.join('\n');
 }
