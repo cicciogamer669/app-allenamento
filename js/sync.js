@@ -48,6 +48,8 @@ export function applicaLocale(dati, op) {
     const key = op.s + '-' + op.w;
     dati.stato.chiuse = dati.stato.chiuse.filter(x => x !== key);
     if (op.on) dati.stato.chiuse.push(key);
+  } else if (op.t === 'conclusa') {
+    dati.stato.conclusa = op.on ? { w: op.w, quando: op.quando } : null;
   }
 }
 

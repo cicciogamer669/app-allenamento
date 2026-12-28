@@ -328,3 +328,38 @@ export function primoNonFatto(data, s, w) {
   const f = data[s].esercizi.findIndex(e => isEmpty(e.weeks[w]));
   return f < 0 ? 0 : f;
 }
+
+// ---------- fine della scheda ("🏁 Termina qui e concludi") ----------
+// ultima settimana in cui c'è almeno un esercizio compilato (-1 se nessuna)
+export function ultimaSettimanaConDati(data) {
+  let u = -1;
+  data.forEach(sed => sed.esercizi.forEach(e => e.weeks.forEach((w, i) => { if (!isEmpty(w) && i > u) u = i; })));
+  return u;
+}
+// riepilogo del blocco fino alla settimana wFine compresa:
+// sedute fatte, settimane allenate, carico totale e 1RM della prima settimana normale contro l'ultima, per esercizio
+export function riepilogoScheda(data, wFine, chiuse) {
+  const lab = data[0].settimane;
+  let fatte = 0, complete = 0;
+  const settimane = new Set();
+  for (let w = 0; w <= wFine; w++) data.forEach((sed, s) => {
+    if (!sed.esercizi.some(e => !isEmpty(e.weeks[w]))) return;
+    fatte++; settimane.add(w);
+    if (completa(data, s, w, chiuse)) complete++;
+  });
+  const carico = caricoSettimanale(data).slice(0, wFine + 1).reduce((a, b) => a + b, 0);
+  const esercizi = [];
+  data.forEach(sed => sed.esercizi.forEach(ex => {
+    const pts = ex.weeks.slice(0, wFine + 1).map((w, i) => ({ i, w }))
+      .filter(x => !isEmpty(x.w) && !isScaricoLabel(lab[x.i]))
+      .map(x => ({ i: x.i, v: e1rm(x.w.peso, x.w.reps) })).filter(x => x.v);
+    if (pts.length < 2) return;
+    const a = pts[0], b = pts[pts.length - 1];
+    esercizi.push({ seduta: sed.id, nome: ex.nome, da: a.v, a: b.v, wDa: a.i, wA: b.i, d: (b.v - a.v) / a.v * 100 });
+  }));
+  esercizi.sort((x, y) => y.d - x.d);
+  return {
+    fatte, complete, settimane: settimane.size, carico,
+    esercizi, migliorati: esercizi.filter(x => x.d > 1).length, calati: esercizi.filter(x => x.d < -1).length,
+  };
+}

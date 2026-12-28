@@ -162,3 +162,11 @@ svg { width:100%; height:auto; display:block; }
 .grid td button.p { background:#ff9f0a26; color:var(--warn); }
 .grid td:first-child { width:auto; font-size:12px; color:var(--mut); text-align:left; font-weight:700; white-space:nowrap; }
 .grid td.ua { font-size:12px; color:var(--mut); }
+
+/* scheda conclusa */
+.chip.off { opacity:.35; }
+.grid tr.off { opacity:.35; }
+.skip.fine { color:var(--acc); }
+.salt.fine { background:#30d1581f; } .salt.fine b { color:var(--acc); }
+.card.fine .t b { font-size:20px; }
+.kpi + .kpi { margin-top:8px; }

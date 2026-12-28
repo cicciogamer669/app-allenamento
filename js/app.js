@@ -15,11 +15,13 @@ let MSG = '';                  // messaggio sotto l'esercizio
 let MSGSESS = '';              // messaggio nel riquadro seduta
 let MENU = false;              // menu della seduta aperto
 let GRAF = new Set();          // grafici aperti in Progressi
+let VEDI = false;              // scheda conclusa: mostra comunque le sedute (invece del riepilogo finale)
 
 const D = () => SY.dati;
 const sed = () => D().sedute[S];
 const chiuse = () => new Set(D().stato.chiuse || []);
 const completa = (s, w) => L.completa(D().sedute, s, w, chiuse());
+const conclusa = () => D().stato.conclusa || null;
 const fatti = (s, w) => D().sedute[s].esercizi.filter(e => !L.isEmpty(e.weeks[w])).length;
 
 // ================= AVVIO =================
@@ -86,14 +88,15 @@ function render() {
 
 function renderHeader() {
   const sd = sed(), lab = sd.settimane;
-  const tit = TAB === 'oggi' ? `Seduta ${sd.id} · ${lab[W] || ''}` : TAB === 'prog' ? (lab[W] || '') : 'Storico';
-  const sub = TAB === 'oggi' ? (sd.focus || 'Allenamento') : TAB === 'prog' ? 'Progressi' : 'Blocco ' + esc(D().scheda);
+  const fine = TAB === 'oggi' && conclusa() && !VEDI;
+  const tit = fine ? 'Scheda conclusa 🏁' : TAB === 'oggi' ? `Seduta ${sd.id} · ${lab[W] || ''}` : TAB === 'prog' ? (lab[W] || '') : 'Storico';
+  const sub = fine ? 'Blocco ' + D().scheda : TAB === 'oggi' ? (sd.focus || 'Allenamento') : TAB === 'prog' ? 'Progressi' : 'Blocco ' + esc(D().scheda);
   let h = `<div class="hrow"><div class="htit"><small>${esc(sub)}</small><b>${esc(tit)}</b></div>${TIMER ? '<div id="tbar"></div>' : ''}</div>`;
-  if (TAB === 'oggi') h += `<div class="row">${D().sedute.map((s, i) =>
+  if (TAB === 'oggi' && !fine) h += `<div class="row">${D().sedute.map((s, i) =>
     `<button class="chip ${i === S ? 'on' : ''}" data-a="pickS" data-i="${i}">${esc(s.id)}<small>${esc(s.focus)}</small></button>`).join('')}</div>`;
-  if (TAB !== 'stor') h += `<div class="row weeks">${lab.map((l, i) => {
-    const ok = TAB === 'oggi' && completa(S, i);
-    return `<button class="chip ${i === W ? 'on' : ''} ${ok ? 'done' : ''}" data-a="pickW" data-i="${i}">${esc(l || 'W' + (i + 1))}</button>`;
+  if (TAB !== 'stor' && !fine) h += `<div class="row weeks">${lab.map((l, i) => {
+    const ok = TAB === 'oggi' && completa(S, i), off = conclusa() && i > conclusa().w;
+    return `<button class="chip ${i === W ? 'on' : ''} ${ok ? 'done' : ''} ${off ? 'off' : ''}" data-a="pickW" data-i="${i}">${esc(l || 'W' + (i + 1))}</button>`;
   }).join('')}</div>`;
   h += '<div id="sync"></div>';
   $('#hdr').innerHTML = h;
@@ -120,9 +123,11 @@ function drawSync() {
 
 // ---------- OGGI ----------
 function renderOggi() {
+  if (conclusa() && !VEDI) { $('#main').innerHTML = renderConclusa(); DIRTY = false; return; }
   const sd = sed(), es = sd.esercizi;
   if (IDX >= es.length) IDX = 0;
   let h = guidaInstalla();
+  if (conclusa()) h += `<div class="salt fine"><span>🏁 Scheda conclusa a <b>${esc(sd.settimane[conclusa().w])}</b></span><button class="sec" data-a="vediFine">Riepilogo</button></div>`;
   const st = D().stato;
   if (st.saltata && D().sedute[st.saltata.s]) {
     const ss = D().sedute[st.saltata.s], qui = S === st.saltata.s && W === st.saltata.w;
@@ -158,9 +163,32 @@ function renderSessione() {
       </div>
       <div class="btns"><button class="save" data-a="saveSess">Salva dati seduta</button></div>
       ${D().stato.saltata ? '' : '<button class="skip" data-a="saltata">⏭ Seduta saltata: la recupero dopo</button>'}
+      ${conclusa() ? '' : '<button class="skip fine" data-a="concludi">🏁 Termina qui e concludi la scheda</button>'}
       ${f ? `<button class="skip rosso" data-a="svuota">🗑 Svuota seduta (${esc(sd.id)} · ${esc(sd.settimane[W])})</button>` : ''}
     </div>
     <div class="st">${MSGSESS}</div></div>`;
+}
+
+// riepilogo finale della scheda conclusa
+function renderConclusa() {
+  const c = conclusa(), sedute = D().sedute, lab = sedute[0].settimane;
+  const r = L.riepilogoScheda(sedute, c.w, chiuse());
+  const pc = d => (d > 0 ? '+' : '') + d.toFixed(0) + '%';
+  const riga = x => `<div class="li"><div class="n"><b>${esc(x.nome)}</b><span>Seduta ${esc(x.seduta)} · 1RM ${L.fmt(x.da)} → ${L.fmt(x.a)} kg (${esc(lab[x.wDa])} → ${esc(lab[x.wA])})</span></div>` +
+    `<span class="badge ${x.d > 1 ? 'b-up' : x.d < -1 ? 'b-dn' : 'b-eq'}">${x.d > 1 ? '↑' : x.d < -1 ? '↓' : '='} ${pc(x.d)}</span></div>`;
+  const top = r.esercizi.filter(x => x.d > 1).slice(0, 5), giu = r.esercizi.filter(x => x.d < -1).slice(-3).reverse();
+  const quando = c.quando ? new Date(c.quando).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : '';
+  return `<div class="card fine">
+      <div class="t"><b>🏁 Blocco ${esc(D().scheda)} concluso</b></div>
+      <div class="nota2">Terminato a <b>${esc(lab[c.w])}</b>${quando ? ' il ' + esc(quando) : ''}. In attesa della scheda nuova del PT.</div>
+    </div>
+    <div class="kpi"><div><b>${r.settimane}</b><span>settimane</span></div><div><b>${r.fatte}</b><span>sedute fatte</span></div><div><b>${r.complete}</b><span>complete</span></div></div>
+    <div class="kpi"><div><b class="verde">${r.migliorati}</b><span>↑ esercizi migliorati</span></div><div><b>${r.esercizi.length - r.migliorati - r.calati}</b><span>= stabili</span></div><div><b class="rosso">${r.calati}</b><span>↓ calati</span></div></div>
+    ${r.carico ? `<div class="nota2">Carico totale del blocco: <b>${Math.round(r.carico)} UA</b> (sRPE)</div>` : ''}
+    ${top.length ? `<div class="sez">I migliori progressi (1RM stimato, prima → ultima settimana)</div><div class="lst">${top.map(riga).join('')}</div>` : ''}
+    ${giu.length ? `<div class="sez">Da tenere d'occhio</div><div class="lst">${giu.map(riga).join('')}</div>` : ''}
+    <div class="btns"><button class="sec" data-a="vediSedute">Apri le sedute</button><button class="sec" data-a="tab" data-t="prog">Progressi</button></div>
+    <button class="skip" data-a="riapriScheda">↺ Riapri la scheda (continua ad allenarti)</button>`;
 }
 
 function renderPager() {
@@ -447,15 +475,17 @@ function renderStor() {
     return `<button class="${cls}" data-a="apriDa" data-s="${s}" data-w="${w}">${f === n ? '✓' : f ? f + '/' + n : '–'}</button>`;
   };
   $('#main').innerHTML = `<div class="box"><table class="grid"><tr><th></th>${sedute.map(s => `<th>${esc(s.id)}<br><span>${esc(s.focus)}</span></th>`).join('')}<th>sRPE</th></tr>
-    ${lab.map((l, w) => `<tr><td>${esc(l)}</td>${sedute.map((_, s) => `<td>${cella(s, w)}</td>`).join('')}<td class="ua">${carico[w] ? Math.round(carico[w]) : ''}</td></tr>`).join('')}
+    ${lab.map((l, w) => `<tr class="${conclusa() && w > conclusa().w ? 'off' : ''}"><td>${esc(l)}</td>${sedute.map((_, s) => `<td>${cella(s, w)}</td>`).join('')}<td class="ua">${carico[w] ? Math.round(carico[w]) : ''}</td></tr>`).join('')}
     </table></div>
-    <div class="nota2">✓ completa · 3/7 iniziata · – non fatta. Tocca una casella per aprire quella seduta.</div>`;
+    <div class="nota2">✓ completa · 3/7 iniziata · – non fatta. Tocca una casella per aprire quella seduta.</div>
+    ${conclusa() ? `<div class="nota2">🏁 Scheda conclusa a <b>${esc(lab[conclusa().w])}</b>.</div><button class="skip" data-a="riapriScheda">↺ Riapri la scheda</button>`
+      : '<button class="skip fine" data-a="concludi">🏁 Termina qui e concludi la scheda</button>'}`;
 }
 
 // ================= AZIONI =================
 const AZ = {
-  pickS(b) { flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; W = L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
-  pickW(b) { flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
+  pickS(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; W = L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
+  pickW(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
   vai(b) { vai(+b.dataset.i); },
   menu() { MENU = !MENU; const m = document.querySelector('.smenu'); if (m) m.hidden = !MENU; const b = document.querySelector('.sess .menu'); if (b) b.textContent = MENU ? '✕' : '☰'; },
   pm(b) {
@@ -502,7 +532,7 @@ const AZ = {
   recT() { recT(); },
   startT() { startT(); },
   stopT() { stopT(); },
-  vaiTimer() { if (!TIMER) return; flush(); TAB = 'oggi'; S = TIMER.s; W = TIMER.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); },
+  vaiTimer() { if (!TIMER) return; VEDI = true; flush(); TAB = 'oggi'; S = TIMER.s; W = TIMER.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); },
   saveSess() { salvaSessione(); },
   chiudiQui() {
     if (!confirm(`Chiudere la Seduta ${sed().id} (${sed().settimane[W]}) qui? La prossima volta si apre la seduta successiva.`)) return;
@@ -513,7 +543,7 @@ const AZ = {
     if (!confirm(`Segnare la Seduta ${sed().id} (${sed().settimane[W]}) come da recuperare?`)) return;
     accoda({ t: 'saltata', s: S, w: W, on: true }); MENU = false; render();
   },
-  vaiSalt() { const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
+  vaiSalt() { VEDI = true; const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
   annullaSalt() {
     if (!confirm('Togliere la seduta da recuperare?')) return;
     const st = D().stato.saltata; accoda({ t: 'saltata', s: st.s, w: st.w, on: false }); render();
@@ -522,8 +552,24 @@ const AZ = {
     if (!confirm(`Cancellare tutti i dati della Seduta ${sed().id} · ${sed().settimane[W]}?\nPesi, reps, note, sonno, RPE e durata di quella seduta.`)) return;
     DIRTY = false; accoda({ t: 'svuota', s: S, w: W }); IDX = 0; MSGSESS = '✓ Seduta svuotata'; MENU = false; render();
   },
+  concludi() {
+    const w = L.ultimaSettimanaConDati(D().sedute);
+    if (w < 0) return alert('Non hai ancora nessun allenamento in questa scheda.');
+    const lab = D().sedute[0].settimane;
+    if (!confirm(`Terminare qui la scheda ${D().scheda} e concluderla?\nL'ultima settimana sarà ${lab[w]}${w < lab.length - 1 ? ' (le settimane dopo non si fanno)' : ''}.\nI dati restano tutti sul foglio e puoi riaprirla quando vuoi.`)) return;
+    flush(); recStop();
+    if (TIMER) stopT();
+    accoda({ t: 'conclusa', w, on: true, quando: Date.now() });
+    VEDI = false; MENU = false; MSG = ''; MSGSESS = ''; TAB = 'oggi'; render(); scrollTo(0, 0);
+  },
+  riapriScheda() {
+    if (!confirm('Riaprire la scheda e continuare ad allenarti?')) return;
+    accoda({ t: 'conclusa', w: 0, on: false }); VEDI = false; scegli(); render(); scrollTo(0, 0);
+  },
+  vediSedute() { VEDI = true; scegli(); render(); scrollTo(0, 0); },
+  vediFine() { flush(); recStop(); VEDI = false; render(); scrollTo(0, 0); },
   graf(b) { const id = b.dataset.id; GRAF.has(id) ? GRAF.delete(id) : GRAF.add(id); renderProg(); },
-  apriDa(b) { S = +b.dataset.s; W = +b.dataset.w; IDX = L.primoNonFatto(D().sedute, S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
+  apriDa(b) { VEDI = true; S = +b.dataset.s; W = +b.dataset.w; IDX = L.primoNonFatto(D().sedute, S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
   tab(b) { tab(b.dataset.t); },
   okRif() { SY.rifiutate = []; drawSync(); },
   async salvaChiave() { const k = $('#kin').value.trim(); if (!/^[\w-]{32,}$/.test(k)) return alert('Chiave non valida'); await impostaChiave(k); location.reload(); },
