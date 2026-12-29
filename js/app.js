@@ -50,9 +50,14 @@ const fatti = (s, w) => D().sedute[s].esercizi.filter(e => !L.isEmpty(e.weeks[w]
 
 // ================= AVVIO =================
 async function start() {
+  window.__avviata = true;            // i file dell'app sono stati caricati: il paracadute in index.html non serve
   const demo = new URLSearchParams(location.search).has('demo');
   const m = location.hash.match(/k=([\w-]{32,})/);
-  await avvia({ demo });
+  try { await avvia({ demo }); }
+  catch (e) {
+    if (demo) { $('#main').innerHTML = `<div class="vuoto"><b>La modalità prova funziona solo sul PC</b><br>(npm run serve). Online usa l'app normale.<div class="btns"><button class="save" data-a="senzaDemo">Apri l'app</button></div></div>`; return; }
+    throw e;
+  }
   if (m) { await impostaChiave(m[1]); history.replaceState(null, '', location.pathname + location.search); }
   TIMER = (await leggi('timer')) || null;
   let pronto = !!D();
@@ -648,6 +653,7 @@ const AZ = {
     try { await navigator.clipboard.writeText(SY.chiave); b.textContent = '✓ Copiata'; }
     catch (e) { prompt('Copia questa chiave:', SY.chiave); }
   },
+  senzaDemo() { location.href = location.pathname; },
   noGuida() { sessionStorage.setItem('guida-no', '1'); renderOggi(); },
 };
 function tab(t) { flush(); recStop(); TAB = t; render(); scrollTo(0, 0); }

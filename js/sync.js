@@ -78,6 +78,7 @@ export async function avvia({ demo }) {
   S.dati = await leggi(demo ? 'dati-demo' : 'dati');
   if (demo && !S.dati) {
     const r = await fetch('./demo.json');
+    if (!r.ok) throw new Error('demo-assente');
     const j = await r.json();
     S.dati = { scheda: j.scheda, sedute: j.sedute, stato: j.stato, letto: j.letto };
     await scrivi('dati-demo', S.dati);

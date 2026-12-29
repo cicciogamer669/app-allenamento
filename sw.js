@@ -1,5 +1,6 @@
 // Service worker: l'app si apre anche senza rete.
-// File dell'app: dalla cache subito, aggiornati in background (alla prossima apertura sono nuovi).
+// Con rete: file sempre freschi dal sito (così un aggiornamento si vede subito e i file non si mischiano
+// tra versioni); se la rete non risponde entro 3 s o manca, si usa la copia salvata.
 // Le chiamate al Google Foglio non passano mai dalla cache.
 const VERSIONE = 'v202612291649';
 const CACHE = 'allenamento-' + VERSIONE;
@@ -20,9 +21,12 @@ self.addEventListener('fetch', e => {
   if (url.pathname.endsWith('/demo.json')) return;
   const chiave = e.request.mode === 'navigate' ? './index.html' : e.request;
   e.respondWith(caches.open(CACHE).then(async c => {
+    const rete = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(chiave, r.clone()); return r; });
+    const scadenza = new Promise(ok => setTimeout(ok, 3000, null));
+    const r = await Promise.race([rete.catch(() => null), scadenza]);
+    if (r && r.ok) return r;
     const inCache = await c.match(chiave, { ignoreSearch: true });
-    const rete = fetch(e.request).then(r => { if (r.ok) c.put(chiave, r.clone()); return r; }).catch(() => null);
-    if (inCache) { e.waitUntil(rete); return inCache; }
-    return (await rete) || new Response('Offline', { status: 503 });
+    if (inCache) { e.waitUntil(rete.catch(() => {})); return inCache; }
+    return (await rete.catch(() => null)) || new Response('Offline', { status: 503 });
   }));
 });
