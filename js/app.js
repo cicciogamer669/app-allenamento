@@ -38,15 +38,25 @@ let MSG = '';                  // messaggio sotto l'esercizio
 let MSGSESS = '';              // messaggio nel riquadro seduta
 let MENU = false;              // menu della seduta aperto
 let GRAF = new Set();          // grafici aperti in Progressi
+let BOZZE = {};                // esercizi lasciati a metà: { 'scheda|s|e|w': {s,e,w,t,righe,nota} }
+let SCHEDA = '';               // scheda mostrata: se cambia, gli indici S/W/IDX non valgono più
 let VEDI = false;              // scheda conclusa: mostra comunque le sedute (invece del riepilogo finale)
 
 const D = () => SY.dati;
 const sed = () => D().sedute[S];
 const chiuse = () => new Set(D().stato.chiuse || []);
-const completa = (s, w) => L.completa(D().sedute, s, w, chiuse());
+const chiaveB = (s, e, w) => [D().scheda, s, e, w].join('|');
+const bozza = (s, e, w) => { const b = BOZZE[chiaveB(s, e, w)]; return L.bozzaViva(b) ? b : null; };
+const salvaBozze = () => scrivi(SY.demo ? 'bozze-demo' : 'bozze', BOZZE);
+// ultima bozza con almeno una serie fatta (di una seduta, o di tutte), se la seduta non è stata chiusa
+const bozzaRecente = s => Object.entries(BOZZE).filter(([k, b]) => k === chiaveB(b.s, b.e, b.w) && L.bozzaViva(b) && (s == null || b.s === s) &&
+  D().sedute[b.s]?.esercizi[b.e]?.weeks[b.w] && !chiuse().has(b.s + '-' + b.w) && b.righe.some(r => r.rp)).map(x => x[1]).sort((a, b) => b.t - a.t)[0];
+const fatto = (s, e, w) => !L.isEmpty(D().sedute[s].esercizi[e].weeks[w]) && !bozza(s, e, w);
+const primoNonFatto = (s, w) => Math.max(0, D().sedute[s].esercizi.findIndex((_, e) => !fatto(s, e, w)));
+const completa = (s, w) => L.completa(D().sedute, s, w, chiuse()) && (chiuse().has(s + '-' + w) || fatti(s, w) === D().sedute[s].esercizi.length);
 const conclusa = () => D().stato.conclusa || null;
 const fatica = () => new Set(D().stato.fatica || []);
-const fatti = (s, w) => D().sedute[s].esercizi.filter(e => !L.isEmpty(e.weeks[w])).length;
+const fatti = (s, w) => D().sedute[s].esercizi.filter((_, e) => fatto(s, e, w)).length;
 
 // ================= AVVIO =================
 async function start() {
@@ -60,11 +70,18 @@ async function start() {
   }
   if (m) { await impostaChiave(m[1]); history.replaceState(null, '', location.pathname + location.search); }
   TIMER = (await leggi('timer')) || null;
+  BOZZE = Object.fromEntries(Object.entries((await leggi(demo ? 'bozze-demo' : 'bozze')) || {}).filter(([, b]) => L.bozzaViva(b)));
   let pronto = !!D();
+  if (pronto) SCHEDA = D().scheda;
   // dati nuovi dal foglio: ridisegna (ma non mentre stai scrivendo in un esercizio)
   SY.onCambio = cosa => {
     if (cosa !== 'dati') return drawSync();
-    if (!pronto) { pronto = true; scegli(); return render(); }
+    if (!pronto) { pronto = true; SCHEDA = D().scheda; scegli(); return render(); }
+    if (D().scheda !== SCHEDA) {                 // è arrivata la scheda nuova del PT: si riparte da lì
+      SCHEDA = D().scheda; DIRTY = false; MSG = ''; MSGSESS = 'Scheda nuova: ' + esc(SCHEDA); VEDI = false; GRAF.clear(); recStop();
+      if (TIMER) { TIMER = null; scrivi('timer', null); }
+      scegli(); return render();
+    }
     if (DIRTY || document.activeElement?.tagName === 'INPUT') return drawSync();
     render();
   };
@@ -79,7 +96,8 @@ async function start() {
 
 function scegli() {
   const r = L.scegliSeduta(D().sedute, D().stato.saltata, chiuse());
-  S = r.s; W = r.w; IDX = L.primoNonFatto(D().sedute, S, W);
+  const b = bozzaRecente();                      // esercizio lasciato a metà → si riprende da lì
+  S = b ? b.s : r.s; W = b ? b.w : r.w; IDX = b ? b.e : primoNonFatto(S, W);
 }
 
 function schermataChiave() {
@@ -145,7 +163,8 @@ function drawSync() {
   else if (SY.errore && SY.errore !== 'rete' && SY.errore !== 'offline') { t = SY.errore; cls = 'err'; }
   if (SY.rifiutate.length) {
     const r = SY.rifiutate[SY.rifiutate.length - 1];
-    t = `Il foglio ha rifiutato una modifica: ${r.err}`; cls = 'err';
+    const o = r.op || {}, che = o.t === 'entry' ? ` (${o.nome}: ${o.peso || '–'} kg × ${o.reps})` : '';
+    t = `Il foglio ha rifiutato una modifica${che}: ${r.err}`; cls = 'err';
   }
   el.className = cls; el.innerHTML = t ? (cls ? ic('warn') : '') + esc(t) + (SY.rifiutate.length ? ' <button class="x" data-a="okRif">OK</button>' : '') : '';
 }
@@ -176,7 +195,7 @@ function renderOggi() {
 
 function renderSessione() {
   const sd = sed(), v = (sd.sessione || [])[W] || {}, peso = (sd.peso || [])[W] || '';
-  const n = sd.esercizi.length, f = fatti(S, W), chiusa = chiuse().has(S + '-' + W);
+  const n = sd.esercizi.length, f = fatti(S, W), iniziata = sd.esercizi.some(e => !L.isEmpty(e.weeks[W])), chiusa = chiuse().has(S + '-' + W);
   const inp = (id, lab, val, mode, ph) =>
     `<div><label>${lab}</label><input id="${id}" inputmode="${mode}" value="${esc(val)}" placeholder="${ph}"></div>`;
   const timerQui = TIMER && TIMER.s === S && TIMER.w === W;
@@ -185,7 +204,7 @@ function renderSessione() {
       ${TIMER ? (timerQui ? `<span class="tt2" id="tt2"></span><button class="stop" data-a="stopT">${ic('stop')} Stop</button>` : '') : `<button class="start" data-a="startT">${ic('play')} Inizia</button>`}
       <button class="menu" data-a="menu" aria-label="Menu seduta">${ic(MENU ? 'close' : 'menu')}</button></div>
     <div class="prog"><i style="width:${n ? Math.round(f / n * 100) : 0}%"></i></div>
-    ${f > 0 && f < n && !chiusa ? `<button class="chiudi" data-a="chiudiQui">${ic('check')} Chiudi seduta qui</button>` : ''}
+    ${iniziata && f < n && !chiusa ? `<button class="chiudi" data-a="chiudiQui">${ic('check')} Chiudi seduta qui</button>` : ''}
     ${chiusa && f < n ? `<button class="chiudi" data-a="riapri">${ic('undo')} Riapri questa seduta</button>` : ''}
     <div class="smenu" ${MENU ? '' : 'hidden'}>
       <div class="sgrid">
@@ -200,7 +219,7 @@ function renderSessione() {
         ${fatica().has(W) ? voce('fatica', 'undo', `${esc(sd.settimane[W])} non è più di fatica`, 'Torna ai suggerimenti normali', 'blu')
           : voce('fatica', 'batt', 'Settimana di fatica', `${esc(sd.settimane[W])}: carichi più bassi, i cali non contano`, 'blu')}
         ${conclusa() ? '' : voce('concludi', 'flag', 'Termina qui e concludi la scheda', 'Riepilogo del blocco, da mandare al PT', 'verde')}
-        ${f ? voce('svuota', 'trash', 'Svuota seduta', `Cancella i dati di ${esc(sd.id)} · ${esc(sd.settimane[W])}`, 'rosso') : ''}
+        ${iniziata ? voce('svuota', 'trash', 'Svuota seduta', `Cancella i dati di ${esc(sd.id)} · ${esc(sd.settimane[W])}`, 'rosso') : ''}
       </div>
     </div>
     <div class="st">${MSGSESS}</div></div>`;
@@ -213,7 +232,7 @@ function renderConclusa() {
   const pc = d => (d > 0 ? '+' : '') + d.toFixed(0) + '%';
   const riga = x => `<div class="li"><div class="n"><b>${esc(x.nome)}</b><span>Seduta ${esc(x.seduta)} · 1RM ${L.fmt(x.da)} → ${L.fmt(x.a)} kg (${esc(lab[x.wDa])} → ${esc(lab[x.wA])})</span></div>` +
     `<span class="badge ${x.d > 1 ? 'b-up' : x.d < -1 ? 'b-dn' : 'b-eq'}">${x.d > 1 ? '↑' : x.d < -1 ? '↓' : '='} ${pc(x.d)}</span></div>`;
-  const top = r.esercizi.filter(x => x.d > 1).slice(0, 5), giu = r.esercizi.filter(x => x.d < -1).slice(-3).reverse();
+  const top = r.esercizi.filter(x => x.d > 1).slice(0, 5), giu = r.esercizi.filter(x => x.d < -1 && !x.salita).slice(-3).reverse();
   const quando = c.quando ? new Date(c.quando).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : '';
   return `<div class="hero">
       <div class="hero-ico">${ic('flag')}</div>
@@ -242,8 +261,8 @@ function renderPager() {
   const es = sed().esercizi;
   return `<div class="pager"><button class="nav" data-a="vai" data-i="${IDX - 1}" ${IDX <= 0 ? 'disabled' : ''}>‹</button>
     <div class="dots">${es.map((e, k) => {
-      const ok = !L.isEmpty(e.weeks[W]);
-      return `<button class="${ok ? 'f' : ''}${k === IDX ? ' cur' : ''}" data-a="vai" data-i="${k}">${ok ? '✓' : k + 1}</button>`;
+      const ok = fatto(S, k, W), meta = !ok && bozza(S, k, W);
+      return `<button class="${ok ? 'f' : meta ? 'meta' : ''}${k === IDX ? ' cur' : ''}" data-a="vai" data-i="${k}">${ok ? '✓' : k + 1}</button>`;
     }).join('')}</div>
     <button class="nav" data-a="vai" data-i="${IDX + 1}" ${IDX >= es.length - 1 ? 'disabled' : ''}>›</button></div>`;
 }
@@ -265,21 +284,27 @@ function renderEsercizio(k) {
   const sd = sed(), ex = sd.esercizi[k], cur = ex.weeks[W];
   const sg = L.suggerisci(ex, W, sd.settimane, fatica()); SUG = sg;
   const prev = L.compilate(ex, W)[0];
-  const filled = !L.isEmpty(cur);
+  const filled = !L.isEmpty(cur), bz = bozza(S, k, W);
   const ck = filled ? L.espandi(L.leggiKg(cur.peso).v, sg.n) : [];
   const cr = filled ? L.leggiReps(cur.reps).v : [];
   const n = Math.max(sg.n, cr.length, 1);
   const cdk = filled ? L.leggiDrop(cur.peso, L.toNum) : [], cdr = filled ? L.leggiDrop(cur.reps, Number) : [];
   const pdk = prev ? L.leggiDrop(prev.peso, L.toNum) : [], pdr = prev ? L.leggiDrop(prev.reps, Number) : [];
   let rows = '';
-  for (let j = 0; j < n; j++) {
+  if (bz) {                                       // a metà: le righe tornano come le hai lasciate
+    let j = 0;
+    bz.righe.forEach(r => {
+      if (r.drop) { rows += rigaDrop(r.kg, r.ph, r.rp, ''); return; }
+      rows += rigaSerie(j, sg.rs[j], r.kg, sg.kg[j] != null ? L.fmt(sg.kg[j]) : '', r.rp, sg.reps[j] ?? ''); j++;
+    });
+  } else for (let j = 0; j < n; j++) {
     const sk = sg.kg[j] != null ? L.fmt(sg.kg[j]) : '';
-    const kv = filled ? (ck[j] != null ? L.fmt(ck[j]) : '') : sk;     // kg già pronti col suggerito
+    const kv = filled && j < cr.length ? L.fmtKg(ck[j]) : sk;     // serie non fatte: kg già pronti col suggerito
     rows += rigaSerie(j, sg.rs[j], kv, sk, filled ? (cr[j] ?? '') : '', sg.reps[j] ?? '');
     // drop già salvati, oppure riproposti come la volta prima
     const dk = filled ? (cdk[j] || []) : (pdk[j] || []), dr = filled ? (cdr[j] || []) : [], dp = pdr[j] || [];
     for (let d = 0; d < Math.max(dk.length, dr.length); d++)
-      rows += rigaDrop(dk[d] != null ? L.fmt(dk[d]) : '', pdk[j] && pdk[j][d] != null ? L.fmt(pdk[j][d]) : '', dr[d] ?? '', dp[d] ?? '');
+      rows += rigaDrop(L.fmtKg(dk[d]), pdk[j] && pdk[j][d] != null ? L.fmt(pdk[j][d]) : '', dr[d] ?? '', dp[d] ?? '');
     // il PT ha scritto "drop" nel target → 2 righe drop pronte sull'ultima serie (−20%, −40%)
     if (j === n - 1 && /drop/i.test(cur.target || '') && !dk.length && !dr.length) {
       const base = L.toNum(kv) || sg.kg[j];
@@ -288,7 +313,7 @@ function renderEsercizio(k) {
   }
   const tr = sg.trend == null ? '' :
     `<span class="trend ${sg.trend > 0.5 ? 'pos' : sg.trend < -0.5 ? 'neg' : ''}">1RM ${sg.trend > 0 ? '+' : ''}${sg.trend.toFixed(1).replace('.', ',')}%</span>`;
-  const rec = ex.rec ? recLabel(ex.rec) : '2:00';
+  const rec = ex.rec ? recLabel(ex.rec) : '2:00', nota = (bz ? bz.nota : cur.nota) || '';
   return `<div class="card" id="card">
     <div class="t"><b>${esc(ex.nome)}</b><span class="target">${esc(cur.target || '')}</span></div>
     <div class="meta"><span>${esc(ex.zona)}</span>${tr}${filled && L.isRecord(ex, W, sd.settimane) ? `<span class="pr">${ic('trophy')} Record</span>` : ''}</div>
@@ -302,13 +327,13 @@ function renderEsercizio(k) {
       <button data-a="addDrop">${ic('plus')} Drop</button>
       <button data-a="delSet">− Riga</button>
     </div>
-    <input class="nota" id="nota" value="${esc(cur.nota || '')}" placeholder="Nota (RIR, sensazioni…)">
-    <div class="chips">${NOTE_RAPIDE.map(t => `<button class="${(cur.nota || '').includes(t) ? 'on' : ''}" data-a="chip" data-n="${t}">${t}</button>`).join('')}</div>
+    <input class="nota" id="nota" value="${esc(nota)}" placeholder="Nota (RIR, sensazioni…)">
+    <div class="chips">${NOTE_RAPIDE.map(t => `<button class="${nota.includes(t) ? 'on' : ''}" data-a="chip" data-n="${t}">${t}</button>`).join('')}</div>
     <div class="btns">
       <button class="ok2" data-a="comeSug">${ic('check')} Come suggerito</button>
       <button class="save" data-a="save">Salva</button>
     </div>
-    <div class="st" id="st">${MSG || (filled ? '✓ Fatto: ' + esc(cur.peso) + ' kg × ' + esc(cur.reps) : '')}</div>
+    <div class="st" id="st">${MSG || (bz ? 'In corso: finisci le serie, oppure tocca Salva se ti fermi qui' : filled ? '✓ Fatto: ' + esc(cur.peso) + ' kg × ' + esc(cur.reps) : '')}</div>
   </div>`;
 }
 
@@ -325,23 +350,27 @@ function colora(el) {
 function leggiRighe() {
   return [...$('#tb').rows].map(tr => {
     const kIn = tr.querySelector('[data-f=kg]');
-    return { kg: kIn.value.trim() || (tr.dataset.drop ? kIn.placeholder : ''), rp: tr.querySelector('[data-f=rp]').value.trim(), drop: !!tr.dataset.drop };
+    return { grezzo: kIn.value.trim(), ph: kIn.placeholder, kg: kIn.value.trim() || (tr.dataset.drop ? kIn.placeholder : ''), rp: tr.querySelector('[data-f=rp]').value.trim(), drop: !!tr.dataset.drop };
   });
 }
 function salva(auto) {
   if (!$('#tb')) return false;
   const sd = sed(), ex = sd.esercizi[IDX];
-  const r = L.componi(leggiRighe());
+  const righe = leggiRighe(), r = L.componi(righe), nota = $('#nota').value.trim(), kb = chiaveB(S, IDX, W);
+  const tieni = () => { BOZZE[kb] = { s: S, e: IDX, w: W, t: Date.now(), nota, righe: righe.map(x => ({ kg: x.grezzo, ph: x.ph, rp: x.rp, drop: x.drop })) }; salvaBozze(); };
+  // salvataggio automatico con serie ancora da fare: sul foglio va quello che c'è, ma l'esercizio resta aperto
+  const parziale = auto && L.mancanoReps(righe) && (L.isEmpty(ex.weeks[W]) || !!bozza(S, IDX, W));
   if (r.err) {
-    if (auto && /almeno/.test(r.err)) { DIRTY = false; return true; }   // niente da salvare
+    if (auto) { if (parziale || !/almeno/.test(r.err)) tieni(); DIRTY = false; return true; }   // niente da mandare al foglio, ma non si perde
     $('#st').innerHTML = `<span class="err">${esc(r.err)}</span>`;
     return false;
   }
-  const nota = $('#nota').value.trim();
+  if (parziale) tieni(); else if (BOZZE[kb]) { delete BOZZE[kb]; salvaBozze(); }
   accoda({ t: 'entry', s: S, e: IDX, w: W, nome: ex.nome, peso: r.peso, reps: r.reps, nota });
   DIRTY = false;
   const st = D().stato;
   if (st.saltata && st.saltata.s === S && st.saltata.w === W && completa(S, W)) accoda({ t: 'saltata', s: S, w: W, on: false });
+  if (parziale) { MSG = ''; return true; }
   MSG = `✓ Salvato: ${esc(r.peso)} kg × ${esc(r.reps)}` + (L.isRecord(ex, W, sd.settimane) ? ` · <b class="pr">${ic('trophy')} Nuovo record!</b>` : '');
   return true;
 }
@@ -350,8 +379,8 @@ function flush() { if (DIRTY) salva(true); }
 
 function prossimo() {
   const es = sed().esercizi;
-  let nx = es.findIndex((e, i) => i > IDX && L.isEmpty(e.weeks[W]));
-  if (nx < 0) nx = es.findIndex(e => L.isEmpty(e.weeks[W]));
+  let nx = es.findIndex((_, i) => i > IDX && !fatto(S, i, W));
+  if (nx < 0) nx = es.findIndex((_, i) => !fatto(S, i, W));
   return nx;
 }
 
@@ -373,6 +402,7 @@ function salvaSessione() {
     const v = Number(d[k]);
     if (isNaN(v) || v < lim[k][0] || v > lim[k][1]) { MSGSESS = `<span class="err">${k === 'rpe' ? 'RPE da 0 a 10' : 'Valore non valido: ' + k}</span>`; renderOggi(); return; }
   }
+  flush();
   accoda({ t: 'sess', s: S, w: W, d });
   MSGSESS = '✓ Dati seduta salvati'; MENU = false; renderOggi();
 }
@@ -389,7 +419,7 @@ function drawTimer() {
   const tick = () => { if (!TIMER) return; const v = hms(Date.now() - TIMER.t); ['#tt', '#tt2'].forEach(id => { const t = $(id); if (t) t.textContent = v; }); };
   tick(); TINT = setInterval(tick, 1000);
 }
-async function startT() { TIMER = { t: Date.now(), s: S, w: W }; await scrivi('timer', TIMER); render(); }
+async function startT() { flush(); TIMER = { t: Date.now(), s: S, w: W }; await scrivi('timer', TIMER); render(); }
 async function stopT() {
   if (!TIMER) return;
   flush();
@@ -406,7 +436,7 @@ function riepilogo(s, w, min) {
   let su = 0, ug = 0, giu = 0;
   sd.esercizi.forEach((_, k) => {
     const r = L.confronta(sd, k, w, fatica()); if (!r || r.d == null) return;
-    if (r.d > 1) su++; else if (r.d < -1) giu++; else ug++;
+    if (r.d > 1 || r.salita) su++; else if (r.d < -1) giu++; else ug++;
   });
   const rpe = L.toNum(((sd.sessione || [])[w] || {}).rpe);
   return `<div class="riep">Rispetto alla volta prima: <b class="verde">↑ ${su}</b> · <b>= ${ug}</b> · <b class="rosso">↓ ${giu}</b>` +
@@ -421,8 +451,28 @@ function recSec(s) {
 }
 const mmss = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 function recLabel(s) { const t = recSec(s); return t ? mmss(t) : s; }
+// iPhone: il suono parte solo se l'audio è stato sbloccato da un tocco → si prepara quando avvii il recupero
+let AC = null;
+function preparaAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'transient';   // sopra la musica, senza fermarla
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    AC.resume();
+    nota(0, 0.01, 0);
+  } catch (e) {}
+}
+function nota(tra, durata, vol) {
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + tra;
+  o.frequency.value = 880; g.gain.value = vol; o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + durata);
+}
+function suona() {
+  if (!AC) return;
+  const bip = () => [0, 0.3, 0.6].forEach(t => nota(t, 0.18, 0.6));
+  try { AC.state === 'running' ? bip() : AC.resume().then(bip).catch(() => {}); } catch (e) {}
+}
 function recT() {
   if (RT) { recStop(); return; }                // secondo tocco = stop
+  preparaAudio();
   const t = recSec(sed().esercizi[IDX].rec) || 120;
   RT = { end: Date.now() + t * 1000, int: setInterval(recTick, 250), done: false };
   recTick();
@@ -436,8 +486,7 @@ function recTick() {
   if (!RT.done) {
     RT.done = true;
     try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
-    try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator();
-      o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.35); } catch (e) {}
+    suona();
   }
 }
 function recStop() {
@@ -484,7 +533,7 @@ function renderProg() {
       const r = L.confronta(sd, k, W, fatica()); if (!r) return;
       const e = L.esito(r);
       const b = { st: '<span class="badge b-st">⏸ stallo</span>', nuovo: '<span class="badge b-eq">nuovo</span>',
-        up: `<span class="badge b-up">↑ ${r.d?.toFixed(0)}%</span>`, dn: `<span class="badge b-dn">↓ ${Math.abs(r.d || 0).toFixed(0)}%</span>`,
+        up: `<span class="badge b-up">↑ ${r.salita && !(r.d > 1) ? '+' + L.fmtKg(r.salita) + ' kg' : r.d?.toFixed(0) + '%'}</span>`, dn: `<span class="badge b-dn">↓ ${Math.abs(r.d || 0).toFixed(0)}%</span>`,
         eq: '<span class="badge b-eq">= stabile</span>', fat: '<span class="badge b-fat">fatica</span>' }[e];
       if (e === 'fat') ug++; else if (e === 'st') st++; else if (e === 'up') su++; else if (e === 'dn') giu++; else if (e === 'eq') ug++;
       const id = s + '_' + k, aperto = GRAF.has(id);
@@ -534,15 +583,15 @@ function renderStor() {
 
 // ================= AZIONI =================
 const AZ = {
-  pickS(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; W = L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
-  pickW(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
+  pickS(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; const m = bozzaRecente(S); W = m ? m.w : L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = m ? m.e : primoNonFatto(S, W); render(); scrollTo(0, 0); },
+  pickW(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = primoNonFatto(S, W); render(); scrollTo(0, 0); },
   vai(b) { vai(+b.dataset.i); },
   menu() { MENU = !MENU; const m = document.querySelector('.smenu'); if (m) m.hidden = !MENU; const b = document.querySelector('.sess .menu'); if (b) b.innerHTML = ic(MENU ? 'close' : 'menu'); },
   pm(b) {
     const inp = b.parentNode.querySelector('input'), dir = +b.dataset.d;
     try { navigator.vibrate && navigator.vibrate(8); } catch (e) {}
     const base = inp.value.trim() || inp.placeholder;
-    if (inp.dataset.f === 'kg') { const v = L.toNum(base) || 0; inp.value = L.fmt(Math.max(0, L.r05(v + dir * L.incremento(v || 1)))); }
+    if (inp.dataset.f === 'kg') { const v = L.toNum(base) || 0; inp.value = L.fmtKg(Math.max(0, v + dir * L.incremento(v || 1))); }
     else { const v = parseInt(base, 10) || 0; inp.value = Math.max(0, v + dir); colora(inp); }
     DIRTY = true;
   },
@@ -583,24 +632,25 @@ const AZ = {
   recT() { recT(); },
   startT() { startT(); },
   stopT() { stopT(); },
-  vaiTimer() { if (!TIMER) return; VEDI = true; flush(); TAB = 'oggi'; S = TIMER.s; W = TIMER.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); },
+  vaiTimer() { if (!TIMER) return; VEDI = true; flush(); TAB = 'oggi'; S = TIMER.s; W = TIMER.w; IDX = primoNonFatto(S, W); render(); },
   saveSess() { salvaSessione(); },
   chiudiQui() {
     if (!confirm(`Chiudere la Seduta ${sed().id} (${sed().settimane[W]}) qui? La prossima volta si apre la seduta successiva.`)) return;
     flush(); accoda({ t: 'chiusa', s: S, w: W, on: true }); MSGSESS = '✓ Seduta chiusa qui'; render();
   },
-  riapri() { accoda({ t: 'chiusa', s: S, w: W, on: false }); MSGSESS = ''; render(); },
+  riapri() { flush(); accoda({ t: 'chiusa', s: S, w: W, on: false }); MSGSESS = ''; render(); },
   saltata() {
     if (!confirm(`Segnare la Seduta ${sed().id} (${sed().settimane[W]}) come da recuperare?`)) return;
-    accoda({ t: 'saltata', s: S, w: W, on: true }); MENU = false; render();
+    flush(); accoda({ t: 'saltata', s: S, w: W, on: true }); MENU = false; render();
   },
-  vaiSalt() { VEDI = true; const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = L.primoNonFatto(D().sedute, S, W); render(); scrollTo(0, 0); },
+  vaiSalt() { VEDI = true; const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = primoNonFatto(S, W); render(); scrollTo(0, 0); },
   annullaSalt() {
     if (!confirm('Togliere la seduta da recuperare?')) return;
-    const st = D().stato.saltata; accoda({ t: 'saltata', s: st.s, w: st.w, on: false }); render();
+    flush(); const st = D().stato.saltata; accoda({ t: 'saltata', s: st.s, w: st.w, on: false }); render();
   },
   svuota() {
     if (!confirm(`Cancellare tutti i dati della Seduta ${sed().id} · ${sed().settimane[W]}?\nPesi, reps, note, sonno, RPE e durata di quella seduta.`)) return;
+    sed().esercizi.forEach((_, e) => delete BOZZE[chiaveB(S, e, W)]); salvaBozze();
     DIRTY = false; accoda({ t: 'svuota', s: S, w: W }); IDX = 0; MSGSESS = '✓ Seduta svuotata'; MENU = false; render();
   },
   concludi() {
@@ -638,9 +688,9 @@ const AZ = {
   vediSedute() { VEDI = true; scegli(); render(); scrollTo(0, 0); },
   vediFine() { flush(); recStop(); VEDI = false; render(); scrollTo(0, 0); },
   graf(b) { const id = b.dataset.id; GRAF.has(id) ? GRAF.delete(id) : GRAF.add(id); renderProg(); },
-  apriDa(b) { VEDI = true; S = +b.dataset.s; W = +b.dataset.w; IDX = L.primoNonFatto(D().sedute, S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
+  apriDa(b) { VEDI = true; S = +b.dataset.s; W = +b.dataset.w; IDX = primoNonFatto(S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
   tab(b) { tab(b.dataset.t); },
-  okRif() { SY.rifiutate = []; drawSync(); },
+  okRif() { SY.rifiutate = []; scrivi('rifiutate', []); drawSync(); },
   async salvaChiave() { const k = $('#kin').value.trim(); if (!/^[\w-]{32,}$/.test(k)) return alert('Chiave non valida'); await impostaChiave(k); location.reload(); },
   async incollaChiave() {
     let t = '';

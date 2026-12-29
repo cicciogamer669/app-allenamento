@@ -75,6 +75,7 @@ export async function avvia({ demo }) {
   S.demo = demo;
   S.chiave = await leggi('chiave');
   S.coda = (await leggi('coda')) || [];
+  S.rifiutate = (await leggi('rifiutate')) || [];
   S.dati = await leggi(demo ? 'dati-demo' : 'dati');
   if (demo && !S.dati) {
     const r = await fetch('./demo.json');
@@ -96,14 +97,15 @@ let idSeq = 0;
 // mette una modifica in coda: le modifiche allo stesso esercizio/settimana si sovrascrivono
 export async function accoda(op) {
   op.id = Date.now().toString(36) + '-' + (idSeq++);
+  op.scheda = S.dati.scheda;          // il foglio la rifiuta se nel frattempo è arrivata la scheda nuova
   applicaLocale(S.dati, op);
-  const stesso = o => o.t === op.t && o.s === op.s && o.w === op.w && (op.t !== 'entry' || o.e === op.e);
+  const stesso = o => o.scheda === op.scheda && o.t === op.t && o.s === op.s && o.w === op.w && (op.t !== 'entry' || o.e === op.e);
   if (op.t === 'sess') {
     const prec = S.coda.find(stesso);
     if (prec) op.d = { ...prec.d, ...op.d };
   }
   if (['entry', 'sess', 'saltata', 'chiusa', 'fatica'].includes(op.t)) S.coda = S.coda.filter(o => !stesso(o));
-  if (op.t === 'svuota') S.coda = S.coda.filter(o => !(o.s === op.s && o.w === op.w && (o.t === 'entry' || o.t === 'sess')));
+  if (op.t === 'svuota') S.coda = S.coda.filter(o => !(o.scheda === op.scheda && o.s === op.s && o.w === op.w && (o.t === 'entry' || o.t === 'sess')));
   S.coda.push(op);
   await Promise.all([scrivi('coda', S.coda), scrivi(S.demo ? 'dati-demo' : 'dati', S.dati)]);
   S.onCambio('coda');
@@ -134,7 +136,7 @@ export async function sincronizza({ forza = false } = {}) {
       inviate.filter(o => esiti.get(o.id) && !esiti.get(o.id).ok)
         .forEach(o => S.rifiutate.push({ op: o, err: esiti.get(o.id).err }));
       S.coda = S.coda.filter(o => !esiti.has(o.id));
-      await scrivi('coda', S.coda);
+      await Promise.all([scrivi('coda', S.coda), scrivi('rifiutate', S.rifiutate)]);
     } else {
       const r = await fetch(API + '?' + new URLSearchParams({ op: 'dati', k: S.chiave }), { signal: conTimeout(30000) });
       j = await r.json();
@@ -142,7 +144,7 @@ export async function sincronizza({ forza = false } = {}) {
     }
     // dati freschi dal foglio + le modifiche arrivate nel frattempo (ancora in coda)
     const dati = { scheda: j.scheda, sedute: j.sedute, stato: j.stato, letto: Date.now() };
-    S.coda.forEach(op => applicaLocale(dati, op));
+    S.coda.filter(op => !op.scheda || op.scheda === dati.scheda).forEach(op => applicaLocale(dati, op));
     S.dati = dati;
     await scrivi('dati', dati);
     S.errore = ''; attesa = 0;

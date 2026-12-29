@@ -17,6 +17,8 @@ export const toNum = s => { const n = parseFloat(String(s).replace(',', '.')); r
 export const r05 = x => Math.round(x * 2) / 2;
 export const aStep = x => { const s = incremento(x); return Math.round(x / s) * s; };  // arrotonda allo scatto reale
 export const fmt = x => x == null ? '–' : String(r05(x)).replace('.', ',');
+// peso scritto da te: mai arrotondato
+export const fmtKg = x => x == null ? '' : String(Math.round(x * 10) / 10).replace('.', ',');
 
 // "1*4-2*6-8" → [{n:1,min:4,max:4},{n:2,min:6,max:8}]
 export function gruppi(target) {
@@ -180,9 +182,12 @@ export function suggerisci(ex, w, settimane, fatica) {
         : `${nome}<span class="l">↑ range chiuso</span>: aggiungi zavorra o variante più dura.`);
       if (!migliore) migliore = 'up';
     } else if (primaSotto) {
-      const nk = k0 != null ? k0 - incremento(k0) : null;
-      ids.forEach(i => { res.kg[i] = kg[i] != null ? kg[i] - incremento(kg[i]) : null; res.reps[i] = g.min; });
-      res.righe.push(`${nome}<span class="l">↓ ${fmt(k0)} → ${fmt(nk)} kg</span>: sei sotto i ${g.min} già alla 1ª serie.`);
+      const giu = x => x == null ? null : x - incremento(x) > 0 ? x - incremento(x) : x;   // mai a zero o sotto
+      const nk = giu(k0);
+      ids.forEach(i => { res.kg[i] = giu(kg[i]); res.reps[i] = g.min; });
+      res.righe.push(nk === k0                          // corpo libero (0 o vuoto) o già al minimo: niente da togliere
+        ? `${nome}<span class="l">↓ sotto i ${g.min} già alla 1ª serie</span>: stesso carico, più recupero o una variante più facile.`
+        : `${nome}<span class="l">↓ ${fmt(k0)} → ${fmt(nk)} kg</span>: sei sotto i ${g.min} già alla 1ª serie.`);
       peggiore = 'down';
     } else {
       ids.forEach((i, k) => { res.kg[i] = kg[i]; res.reps[i] = Math.min((pr.v[i] ?? g.min) + 1, g.max); });
@@ -241,6 +246,8 @@ export function componi(serie) {
     const rp = String(r.rp || '').trim();
     if (!rp) continue;                                   // serie non fatta → ignorata
     if (!/^\d+$/.test(rp) || +rp > 50) return { err: `Reps non valide (${rp}). Per il drop set usa "+ drop".` };
+    // un solo decimale: nel foglio "25,22" scritto a mano vuol dire due serie, 25 e 22
+    if (kg && !/^\d{1,3}(\.\d)?$/.test(kg)) return { err: `Peso non valido (${r.kg}). Solo il numero, con un decimale al massimo: es. 22,5.` };
     if (r.drop) {                                        // drop: si aggancia all'ultima serie
       if (!sets.length) continue;
       if (!kg) return { err: 'Inserisci il peso del drop' };
@@ -253,10 +260,17 @@ export function componi(serie) {
   if (!sets.length) return { err: 'Inserisci almeno le reps di una serie' };
   // tutte uguali e senza drop → "25"; altrimenti "50/50/50+40+30"
   const kgS = sets.map(s => s.kg.join('+'));
+  if (sets.some(s => !s.kg[0]) && kgS.some(Boolean)) return { err: 'Inserisci il peso della prima serie (0 = corpo libero)' };
   const peso = (kgS.every(v => v === kgS[0] && !v.includes('+')) ? kgS[0] : kgS.join('/')).replace(/\./g, ',');
   const reps = sets.map(s => s.rp.join('+')).join('/');
   return { peso, reps };
 }
+
+// ---------- esercizio in corso (bozza) ----------
+// Finché mancano delle serie, il telefono tiene le righe come le hai lasciate (pesi pronti compresi) e
+// l'esercizio non conta come fatto. Dopo 12 ore l'allenamento è finito: vale quello che è stato salvato.
+export const mancanoReps = righe => righe.some(r => !String(r.rp || '').trim());
+export const bozzaViva = (b, ora = Date.now()) => !!b && ora - b.t < 12 * 3600e3;
 
 // ---------- ordine delle sedute ----------
 // chiuse = Set di chiavi "s-w" segnate con "✓ Chiudi seduta qui": contano come complete
@@ -291,6 +305,17 @@ export function primaSettimanaLibera(data, s, chiuse) {
 }
 
 // ---------- progressi ----------
+// Peso salito restando nel range: è il passo giusto della doppia progressione anche se il 1RM stimato
+// scende (40×12 → 42,5×8). → kg in più sulla serie che è salita di più, oppure null.
+export function pesoSalito(base, cur) {
+  if (!base || ![base.peso, base.reps, cur.peso, cur.reps].every(isClean)) return null;
+  const rs = rangeSerie(cur.target || base.target), forma = t => JSON.stringify(gruppi(t));
+  if (!rs.length || (cur.target && base.target && forma(cur.target) !== forma(base.target))) return null;
+  const reps = leggiReps(cur.reps).v, ka = espandi(leggiKg(base.peso).v, rs.length), kb = espandi(leggiKg(cur.peso).v, rs.length);
+  if (!rs.every((r, i) => reps[i] >= r.min && kb[i] >= ka[i])) return null;
+  const su = Math.max(...rs.map((_, i) => kb[i] - ka[i]));
+  return su > 0 ? su : null;
+}
 // 1RM della settimana w contro la settimana normale precedente (come la v22)
 export function confronta(sed, k, w, fatica) {
   const fat = i => !!(fatica && fatica.has(i));
@@ -303,11 +328,12 @@ export function confronta(sed, k, w, fatica) {
   const storia = [{ i: w, ...cur }, ...prima].filter(h => !scar(h.i) && isClean(h.peso) && isClean(h.reps))
     .map(h => e1rm(h.peso, h.reps)).filter(Boolean);
   const stallo = storia.length >= 3 && storia[0] <= storia[1] * 1.005 && storia[1] <= storia[2] * 1.005;
-  return { a, b, d: a && b ? (a - b) / b * 100 : null, stallo: stallo && !fat(w), fatica: fat(w), man: !(isClean(cur.peso) && isClean(cur.reps)), cur };
+  return { a, b, d: a && b ? (a - b) / b * 100 : null, stallo: stallo && !fat(w), fatica: fat(w), salita: scar(w) ? null : pesoSalito(base, cur), man: !(isClean(cur.peso) && isClean(cur.reps)), cur };
 }
 // badge: 'st' stallo · 'nuovo' · 'up' (>1%) · 'dn' (<−1%) · 'eq'
 export function esito(r) {
   if (r.fatica) return 'fat';
+  if (r.salita) return 'up';
   if (r.stallo) return 'st';
   if (r.d == null) return 'nuovo';
   return r.d > 1 ? 'up' : r.d < -1 ? 'dn' : 'eq';
@@ -380,7 +406,7 @@ export function riepilogoScheda(data, wFine, chiuse, fatica) {
       .map(x => ({ i: x.i, v: e1rm(x.w.peso, x.w.reps) })).filter(x => x.v);
     if (pts.length < 2) return;
     const a = pts[0], b = pts[pts.length - 1];
-    esercizi.push({ seduta: sed.id, nome: ex.nome, da: a.v, a: b.v, wDa: a.i, wA: b.i, d: (b.v - a.v) / a.v * 100 });
+    esercizi.push({ seduta: sed.id, nome: ex.nome, da: a.v, a: b.v, wDa: a.i, wA: b.i, d: (b.v - a.v) / a.v * 100, salita: pesoSalito(ex.weeks[a.i], ex.weeks[b.i]) });
   }));
   esercizi.sort((x, y) => y.d - x.d);
   const pc = pesoCorporeo(data).slice(0, wFine + 1).map((v, i) => ({ v, i })).filter(x => x.v != null);
@@ -392,7 +418,7 @@ export function riepilogoScheda(data, wFine, chiuse, fatica) {
   return {
     fatte, complete, settimane: settimane.size, carico, peso, record,
     fatica: [...(fatica || [])].filter(i => i <= wFine).sort((a, b) => a - b),
-    esercizi, migliorati: esercizi.filter(x => x.d > 1).length, calati: esercizi.filter(x => x.d < -1).length,
+    esercizi, migliorati: esercizi.filter(x => x.d > 1 || x.salita).length, calati: esercizi.filter(x => x.d < -1 && !x.salita).length,
   };
 }
 
@@ -433,7 +459,7 @@ export function testoRiepilogo(nomeScheda, lab, wFine, r) {
   righe.push(`Esercizi: ↑ ${r.migliorati} · = ${r.esercizi.length - r.migliorati - r.calati} · ↓ ${r.calati}`);
   const top = r.esercizi.filter(x => x.d > 1).slice(0, 5);
   if (top.length) { righe.push('', 'Progressi migliori (1RM stimato):'); top.forEach(x => righe.push(`• ${x.nome}: ${fmt(x.da)} → ${fmt(x.a)} kg (${pc(x.d)})`)); }
-  const giu = r.esercizi.filter(x => x.d < -1);
+  const giu = r.esercizi.filter(x => x.d < -1 && !x.salita);
   if (giu.length) { righe.push('', 'In calo:'); giu.forEach(x => righe.push(`• ${x.nome}: ${fmt(x.da)} → ${fmt(x.a)} kg (${pc(x.d)})`)); }
   return righe.join('\n');
 }
