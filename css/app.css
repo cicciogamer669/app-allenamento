@@ -114,27 +114,21 @@ table { width:100%; border-collapse:separate; border-spacing:0 6px; }
 th { color:var(--mut); font-weight:700; font-size:12px; text-align:center; padding:0 4px; text-transform:uppercase; letter-spacing:.05em; }
 th.rg { text-align:right; }
 td { padding:0 2px; }
-td:first-child { width:24px; color:var(--mut); font-size:15px; font-weight:800; text-align:center; }
-td:nth-child(2) { width:43%; }
-td.rg { width:38px; color:var(--warn); font-size:13px; font-weight:800; text-align:right; }
-tr.drop td:first-child { color:var(--warn); }
-tr.drop td.rg { color:var(--mut); }
 input { width:100%; min-width:0; padding:12px 2px; font-size:22px; letter-spacing:-.02em; font-weight:800; text-align:center; border-radius:12px;
         border:2px solid transparent; background:var(--card2); color:var(--tx); font-variant-numeric:tabular-nums; font-family:inherit; }
 input:focus { outline:none; border-color:#ffffff40; }
 input::placeholder { color:#5a5a60; font-weight:700; }
 input.ok { border-color:var(--blu); } input.top { border-color:var(--acc); } input.low { border-color:var(--red); }
-.pm { display:flex; align-items:center; gap:3px; }
-.pm button { flex:0 0 30px; height:52px; padding:0; border-radius:12px; background:var(--card2); color:var(--mut); font-size:22px; font-weight:800; }
+
 .nota { margin-top:10px; font-size:15px; font-weight:500; text-align:left; padding:12px; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .chips button { padding:7px 12px; border-radius:999px; background:var(--card2); color:var(--mut); font-size:13px; }
 .chips button.on { background:#0a84ff33; color:var(--tx); }
 .btns { display:flex; gap:6px; margin-top:10px; }
-.btns.mini button { flex:1; padding:9px; font-size:13px; color:var(--mut); }
+.btns.mini button { flex:1; padding:8px; font-size:13px; color:var(--mut); background:transparent; box-shadow:inset 0 0 0 1px var(--line); }
 .sec { background:var(--card2); }
 .save { flex:1; background:var(--grad); box-shadow:var(--ombra); color:#000; font-size:17px; padding:16px; }
-.ok2 { flex:1; background:linear-gradient(135deg,#3b9bff,#0a6cff); box-shadow:0 8px 24px -12px rgba(10,132,255,.6); color:#fff; font-size:17px; padding:16px; }
+.ok2 { flex:1; background:#0a84ff1f; color:#5eb0ff; box-shadow:inset 0 0 0 1px #0a84ff40; font-size:17px; padding:16px; }
 
 /* progressi e storico */
 .sez { font-size:13px; color:var(--mut); font-weight:800; text-transform:uppercase; letter-spacing:.06em; margin:18px 4px 8px; }
@@ -207,3 +201,54 @@ svg { width:100%; height:auto; display:block; }
 /* settimana di fatica */
 .sug.fatica { background:#64d2ff1c; }
 .b-fat { background:#64d2ff22; color:#64d2ff; }
+
+/* ===== icone ===== */
+.ic { width:1.15em; height:1.15em; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; vertical-align:-.2em; }
+.start, .stop, .save, .ok2, .sec, .chiudi, .rt, .menu, .btns.mini button, .hero .save { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.menu .ic { width:22px; height:22px; }
+.sec.ico { padding:6px 8px; }
+.avviso b .ic, .salt .ic { color:var(--blu); margin-right:2px; }
+.salt.fine .ic { color:var(--acc); }
+.pr .ic { width:1em; height:1em; }
+.hero-ico { display:flex; justify-content:center; }
+.hero-ico .ic { width:44px; height:44px; color:var(--acc); stroke-width:1.8; }
+#sync .ic { width:16px; height:16px; }
+.dotfat { display:inline-block; width:7px; height:7px; border-radius:50%; background:#64d2ff; margin-left:6px; vertical-align:middle; }
+.chip.on .dotfat { background:#003a52; }
+
+/* ===== serie: blocco KG e blocco REPS ben separati ===== */
+table.serie { table-layout:fixed; border-spacing:0 8px; margin-top:4px; }
+table.serie th { padding:0 0 2px; text-align:center; }
+table.serie th:first-child { width:38px; text-align:left; padding-left:2px; }
+table.serie th:nth-child(2) { color:var(--tx); }
+table.serie th:nth-child(3) { color:#5eb0ff; }
+table.serie td:nth-child(2) { padding:0 7px 0 0; }
+table.serie td:nth-child(3) { padding:0 0 0 7px; }
+td.sn { text-align:left; padding-left:2px; }
+td.sn b { display:block; font-size:17px; font-weight:800; color:var(--tx); line-height:1.1; }
+td.sn small { display:block; font-size:11px; font-weight:800; color:var(--warn); margin-top:2px; white-space:nowrap; }
+tr.drop td.sn b { color:var(--warn); } tr.drop td.sn small { color:var(--mut); }
+.pm { display:flex; align-items:center; gap:2px; padding:4px; border-radius:16px; background:var(--card2); }
+.pm.rp { background:#0a84ff14; box-shadow:inset 0 0 0 1px #0a84ff2e; }
+.pm button { flex:0 0 36px; height:46px; padding:0; border-radius:12px; background:rgba(255,255,255,.06); color:var(--tx); font-size:22px; font-weight:700; line-height:1; }
+.pm.rp button { background:#0a84ff24; color:#7cc0ff; }
+.pm input { background:transparent; padding:10px 0; font-size:22px; border-radius:10px; }
+.pm input:focus { background:rgba(255,255,255,.06); }
+
+/* ===== menu a lista (seduta, storico, riepilogo) ===== */
+.lista { margin-top:12px; border-radius:16px; overflow:hidden; background:var(--card2); }
+.lista.sola { background:var(--card); border:var(--bordo); margin-top:0; }
+.lista:empty { display:none; }
+.voce { display:flex; align-items:center; gap:12px; width:100%; padding:11px 12px; text-align:left; background:none; border-radius:0; border-bottom:1px solid var(--line); }
+.voce:last-child { border-bottom:0; }
+.voce:active { transform:none; background:rgba(255,255,255,.04); }
+.vi { flex:0 0 34px; width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+.vi .ic { width:19px; height:19px; }
+.vi.verde { background:var(--acc2); color:var(--acc); } .vi.blu { background:#0a84ff26; color:#5eb0ff; }
+.vi.arancio { background:#ff9f0a26; color:var(--warn); } .vi.rosso { background:#ff453a26; color:var(--red); }
+.vt { flex:1; min-width:0; }
+.vt b { display:block; font-size:15px; font-weight:700; }
+.vt small { display:block; font-size:12.5px; color:var(--mut); font-weight:500; margin-top:1px; }
+.chiudi { font-size:15px; }
+.ok2, .save { white-space:nowrap; }
+.btns .ok2 { font-size:16px; }

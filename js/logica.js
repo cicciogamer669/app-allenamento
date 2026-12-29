@@ -146,7 +146,7 @@ export function suggerisci(ex, w, settimane, fatica) {
       const nome = gs.length > 1 ? (g.n === 1 && gi === 0 ? 'Top set' : (gi === 0 ? 'Serie' : 'Back-off')) + ' ' : '';
       righe.push(k0 ? `${nome}${fmt(meno(k0))} kg (invece di ${fmt(k0)})` : `${nome}stesso carico`);
     });
-    res.righe = [`<span class="l">😮‍💨 Settimana di fatica</span>: ${righe.join(', ') || 'circa −10% dal solito'}. Reps nel range basso, 2–3 in riserva.`];
+    res.righe = [`<span class="l">Settimana di fatica</span>: ${righe.join(', ') || 'circa −10% dal solito'}. Reps nel range basso, 2–3 in riserva.`];
     res.nota = 'Se ti senti bene puoi usare il peso pieno. I cali di questa settimana non contano e la prossima riparte dai carichi di prima.';
     return res;
   }
