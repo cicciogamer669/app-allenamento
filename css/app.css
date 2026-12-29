@@ -203,3 +203,7 @@ svg { width:100%; height:auto; display:block; }
 .mini2 div { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
 .mini2 div:last-child { border-bottom:0; }
 .mini2 span { color:var(--mut); }
+
+/* settimana di fatica */
+.sug.fatica { background:#64d2ff1c; }
+.b-fat { background:#64d2ff22; color:#64d2ff; }

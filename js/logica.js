@@ -88,12 +88,15 @@ export function e1rm(kgS, repS) {
 // ---------- motore suggerimenti ----------
 // ex = esercizio ({weeks:[{target,peso,reps,nota}]}), w = indice settimana,
 // settimane = nomi delle settimane della seduta ("WEEK 1", …, "Scarico")
-export function suggerisci(ex, w, settimane) {
+// fatica = Set di indici di settimane segnate "di fatica" (stanco, sedute attaccate): carichi più bassi
+// previsti, non fanno da base per le settimane dopo e i loro cali non contano. Senza fatica: identico alla v22.
+export function suggerisci(ex, w, settimane, fatica) {
   const scar = i => isScaricoLabel(settimane[i]);
+  const fat = i => !!(fatica && fatica.has(i));
   const cur = ex.weeks[w];
   const hist = compilate(ex, w);
   // base: ultima seduta NORMALE. Lo scarico non conta: dopo lo scarico si riparte dalla settimana prima dello scarico
-  const norm = hist.find(h => !scar(h.i));
+  const norm = hist.find(h => !scar(h.i) && !fat(h.i));
   const prev = norm || hist[0];
   const target = cur.target || (prev && prev.target) || '';
   const rs = rangeSerie(target);
@@ -127,6 +130,24 @@ export function suggerisci(ex, w, settimane) {
       righe.push(`${g.n}×${g.min}${g.max !== g.min ? '-' + g.max : ''} a ${fmt(ref)} kg`);
     });
     res.righe = [`<span class="l">Scarico (schema PT)</span>: ${righe.join(', ')}. Stesso peso, reps al minimo, almeno 3 in riserva.`];
+    return res;
+  }
+
+  // --- settimana di fatica: circa −10% dalla base, reps al minimo del range, niente progressione ---
+  if (fat(w)) {
+    res.cls = 'fatica';
+    const meno = x => x ? aStep(x * 0.9) : x;            // corpo libero (0 kg) resta 0
+    const gs = gruppi(target), righe = [];
+    let idx = 0;
+    if (!gs.length) for (let i = 0; i < n; i++) res.kg[i] = meno(kg[i]) ?? null;
+    gs.forEach((g, gi) => {
+      const k0 = kg[idx];
+      for (let k = 0; k < g.n; k++, idx++) { res.kg[idx] = meno(kg[idx]) ?? null; res.reps[idx] = g.min === g.max ? g.min : g.min + '-' + g.max; }
+      const nome = gs.length > 1 ? (g.n === 1 && gi === 0 ? 'Top set' : (gi === 0 ? 'Serie' : 'Back-off')) + ' ' : '';
+      righe.push(k0 ? `${nome}${fmt(meno(k0))} kg (invece di ${fmt(k0)})` : `${nome}stesso carico`);
+    });
+    res.righe = [`<span class="l">😮‍💨 Settimana di fatica</span>: ${righe.join(', ') || 'circa −10% dal solito'}. Reps nel range basso, 2–3 in riserva.`];
+    res.nota = 'Se ti senti bene puoi usare il peso pieno. I cali di questa settimana non contano e la prossima riparte dai carichi di prima.';
     return res;
   }
 
@@ -195,7 +216,7 @@ export function suggerisci(ex, w, settimane) {
 
   // --- andamento e stallo (massimale stimato) ---
   // solo settimane normali salvate dall'app (i dati scritti a mano davano falsi allarmi)
-  const storia = hist.filter(h => !scar(h.i) && isClean(h.peso) && isClean(h.reps))
+  const storia = hist.filter(h => !scar(h.i) && !fat(h.i) && isClean(h.peso) && isClean(h.reps))
                      .map(h => e1rm(h.peso, h.reps)).filter(Boolean);
   if (storia.length >= 2) res.trend = (storia[0] - storia[1]) / storia[1] * 100;
   if (storia.length >= 3 && storia[0] <= storia[1] * 1.005 && storia[1] <= storia[2] * 1.005)
@@ -271,8 +292,9 @@ export function primaSettimanaLibera(data, s, chiuse) {
 
 // ---------- progressi ----------
 // 1RM della settimana w contro la settimana normale precedente (come la v22)
-export function confronta(sed, k, w) {
-  const scar = i => isScaricoLabel(sed.settimane[i]);
+export function confronta(sed, k, w, fatica) {
+  const fat = i => !!(fatica && fatica.has(i));
+  const scar = i => isScaricoLabel(sed.settimane[i]) || fat(i);
   const ex = sed.esercizi[k], cur = ex.weeks[w];
   if (isEmpty(cur)) return null;
   const prima = compilate(ex, w);
@@ -281,20 +303,21 @@ export function confronta(sed, k, w) {
   const storia = [{ i: w, ...cur }, ...prima].filter(h => !scar(h.i) && isClean(h.peso) && isClean(h.reps))
     .map(h => e1rm(h.peso, h.reps)).filter(Boolean);
   const stallo = storia.length >= 3 && storia[0] <= storia[1] * 1.005 && storia[1] <= storia[2] * 1.005;
-  return { a, b, d: a && b ? (a - b) / b * 100 : null, stallo, man: !(isClean(cur.peso) && isClean(cur.reps)), cur };
+  return { a, b, d: a && b ? (a - b) / b * 100 : null, stallo: stallo && !fat(w), fatica: fat(w), man: !(isClean(cur.peso) && isClean(cur.reps)), cur };
 }
 // badge: 'st' stallo · 'nuovo' · 'up' (>1%) · 'dn' (<−1%) · 'eq'
 export function esito(r) {
+  if (r.fatica) return 'fat';
   if (r.stallo) return 'st';
   if (r.d == null) return 'nuovo';
   return r.d > 1 ? 'up' : r.d < -1 ? 'dn' : 'eq';
 }
 // punti del grafico 1RM di un esercizio
-export function serie1RM(sed, k) {
+export function serie1RM(sed, k, fatica) {
   return sed.esercizi[k].weeks.map((w, i) => {
     if (isEmpty(w)) return null;
     const e = e1rm(w.peso, w.reps), kgs = leggiKg(w.peso).v.filter(x => x != null);
-    return e ? { i, v: e, lab: kgs.length ? fmt(Math.max(...kgs)) : null, sc: isScaricoLabel(sed.settimane[i]), man: !(isClean(w.peso) && isClean(w.reps)) } : null;
+    return e ? { i, v: e, lab: kgs.length ? fmt(Math.max(...kgs)) : null, sc: isScaricoLabel(sed.settimane[i]) || !!(fatica && fatica.has(i)), man: !(isClean(w.peso) && isClean(w.reps)) } : null;
   }).filter(Boolean);
 }
 // carico settimanale sRPE = somma di RPE × minuti delle sedute (accetta "5,5")
@@ -338,7 +361,8 @@ export function ultimaSettimanaConDati(data) {
 }
 // riepilogo del blocco fino alla settimana wFine compresa:
 // sedute fatte, settimane allenate, carico totale e 1RM della prima settimana normale contro l'ultima, per esercizio
-export function riepilogoScheda(data, wFine, chiuse) {
+export function riepilogoScheda(data, wFine, chiuse, fatica) {
+  const fat = i => !!(fatica && fatica.has(i));
   const lab = data[0].settimane;
   let fatte = 0, complete = 0;
   const settimane = new Set();
@@ -352,7 +376,7 @@ export function riepilogoScheda(data, wFine, chiuse) {
   data.forEach(sed => sed.esercizi.forEach(ex => {
     // solo dati salvati dall'app: quelli scritti a mano davano cali e salti falsi
     const pts = ex.weeks.slice(0, wFine + 1).map((w, i) => ({ i, w }))
-      .filter(x => !isEmpty(x.w) && !isScaricoLabel(lab[x.i]) && isClean(x.w.peso) && isClean(x.w.reps))
+      .filter(x => !isEmpty(x.w) && !isScaricoLabel(lab[x.i]) && !fat(x.i) && isClean(x.w.peso) && isClean(x.w.reps))
       .map(x => ({ i: x.i, v: e1rm(x.w.peso, x.w.reps) })).filter(x => x.v);
     if (pts.length < 2) return;
     const a = pts[0], b = pts[pts.length - 1];
@@ -367,13 +391,14 @@ export function riepilogoScheda(data, wFine, chiuse) {
   }));
   return {
     fatte, complete, settimane: settimane.size, carico, peso, record,
+    fatica: [...(fatica || [])].filter(i => i <= wFine).sort((a, b) => a - b),
     esercizi, migliorati: esercizi.filter(x => x.d > 1).length, calati: esercizi.filter(x => x.d < -1).length,
   };
 }
 
 // ---------- record personali ----------
 // la settimana w è un record se il suo 1RM stimato (dati dell'app, no scarico) supera tutte le settimane prima
-export function isRecord(ex, w, settimane) {
+export function isRecord(ex, w, settimane, fatica) {
   const cur = ex.weeks[w];
   if (!cur || isEmpty(cur) || !isClean(cur.peso) || !isClean(cur.reps) || isScaricoLabel(settimane[w])) return false;
   const v = e1rm(cur.peso, cur.reps);
@@ -403,6 +428,7 @@ export function testoRiepilogo(nomeScheda, lab, wFine, r) {
   const righe = [`🏁 Blocco ${nomeScheda} concluso a ${lab[wFine]}`,
     `${r.settimane} settimane · ${r.fatte} sedute (${r.complete} complete)`];
   if (r.carico) righe.push(`Carico totale: ${Math.round(r.carico)} UA`);
+  if (r.fatica && r.fatica.length) righe.push(`Settimane di fatica (feste, sedute attaccate): ${r.fatica.map(i => lab[i]).join(', ')}: non contano nei confronti`);
   if (r.peso) righe.push(`Peso corporeo: ${fmt(r.peso.da)} → ${fmt(r.peso.a)} kg`);
   righe.push(`Esercizi: ↑ ${r.migliorati} · = ${r.esercizi.length - r.migliorati - r.calati} · ↓ ${r.calati}`);
   const top = r.esercizi.filter(x => x.d > 1).slice(0, 5);

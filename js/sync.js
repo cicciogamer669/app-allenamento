@@ -49,6 +49,9 @@ export function applicaLocale(dati, op) {
     const key = op.s + '-' + op.w;
     dati.stato.chiuse = dati.stato.chiuse.filter(x => x !== key);
     if (op.on) dati.stato.chiuse.push(key);
+  } else if (op.t === 'fatica') {
+    const f = (dati.stato.fatica || []).filter(x => x !== op.w);
+    dati.stato.fatica = op.on ? [...f, op.w].sort((a, b) => a - b) : f;
   } else if (op.t === 'settimana') {
     aggiungiSettimanaLocale(dati.sedute, op.n);
   } else if (op.t === 'conclusa') {
@@ -98,7 +101,7 @@ export async function accoda(op) {
     const prec = S.coda.find(stesso);
     if (prec) op.d = { ...prec.d, ...op.d };
   }
-  if (['entry', 'sess', 'saltata', 'chiusa'].includes(op.t)) S.coda = S.coda.filter(o => !stesso(o));
+  if (['entry', 'sess', 'saltata', 'chiusa', 'fatica'].includes(op.t)) S.coda = S.coda.filter(o => !stesso(o));
   if (op.t === 'svuota') S.coda = S.coda.filter(o => !(o.s === op.s && o.w === op.w && (o.t === 'entry' || o.t === 'sess')));
   S.coda.push(op);
   await Promise.all([scrivi('coda', S.coda), scrivi(S.demo ? 'dati-demo' : 'dati', S.dati)]);

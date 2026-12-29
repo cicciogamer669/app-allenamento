@@ -22,6 +22,7 @@ const sed = () => D().sedute[S];
 const chiuse = () => new Set(D().stato.chiuse || []);
 const completa = (s, w) => L.completa(D().sedute, s, w, chiuse());
 const conclusa = () => D().stato.conclusa || null;
+const fatica = () => new Set(D().stato.fatica || []);
 const fatti = (s, w) => D().sedute[s].esercizi.filter(e => !L.isEmpty(e.weeks[w])).length;
 
 // ================= AVVIO =================
@@ -96,7 +97,7 @@ function renderHeader() {
     `<button class="chip ${i === S ? 'on' : ''}" data-a="pickS" data-i="${i}">${esc(s.id)}<small>${esc(s.focus)}</small></button>`).join('')}</div>`;
   if (TAB !== 'stor' && !fine) h += `<div class="row weeks">${lab.map((l, i) => {
     const ok = TAB === 'oggi' && completa(S, i), off = conclusa() && i > conclusa().w;
-    return `<button class="chip ${i === W ? 'on' : ''} ${ok ? 'done' : ''} ${off ? 'off' : ''}" data-a="pickW" data-i="${i}">${esc(l || 'W' + (i + 1))}</button>`;
+    return `<button class="chip ${i === W ? 'on' : ''} ${ok ? 'done' : ''} ${off ? 'off' : ''}" data-a="pickW" data-i="${i}">${fatica().has(i) ? '😮‍💨 ' : ''}${esc(l || 'W' + (i + 1))}</button>`;
   }).join('')}</div>`;
   h += '<div id="sync"></div>';
   $('#hdr').innerHTML = h;
@@ -167,6 +168,7 @@ function renderSessione() {
       </div>
       <div class="btns"><button class="save" data-a="saveSess">Salva dati seduta</button></div>
       ${D().stato.saltata ? '' : '<button class="skip" data-a="saltata">⏭ Seduta saltata: la recupero dopo</button>'}
+      <button class="skip" data-a="fatica">${fatica().has(W) ? `↺ ${esc(sd.settimane[W])} non è più di fatica` : `😮‍💨 ${esc(sd.settimane[W])} è una settimana di fatica (carichi più bassi)`}</button>
       ${conclusa() ? '' : '<button class="skip fine" data-a="concludi">🏁 Termina qui e concludi la scheda</button>'}
       ${f ? `<button class="skip rosso" data-a="svuota">🗑 Svuota seduta (${esc(sd.id)} · ${esc(sd.settimane[W])})</button>` : ''}
     </div>
@@ -176,7 +178,7 @@ function renderSessione() {
 // riepilogo finale della scheda conclusa
 function renderConclusa() {
   const c = conclusa(), sedute = D().sedute, lab = sedute[0].settimane;
-  const r = L.riepilogoScheda(sedute, c.w, chiuse());
+  const r = L.riepilogoScheda(sedute, c.w, chiuse(), fatica());
   const pc = d => (d > 0 ? '+' : '') + d.toFixed(0) + '%';
   const riga = x => `<div class="li"><div class="n"><b>${esc(x.nome)}</b><span>Seduta ${esc(x.seduta)} · 1RM ${L.fmt(x.da)} → ${L.fmt(x.a)} kg (${esc(lab[x.wDa])} → ${esc(lab[x.wA])})</span></div>` +
     `<span class="badge ${x.d > 1 ? 'b-up' : x.d < -1 ? 'b-dn' : 'b-eq'}">${x.d > 1 ? '↑' : x.d < -1 ? '↓' : '='} ${pc(x.d)}</span></div>`;
@@ -194,6 +196,7 @@ function renderConclusa() {
       ${r.carico ? `<div><span>Carico totale (sRPE)</span><b>${Math.round(r.carico)} UA</b></div>` : ''}
       ${r.peso ? `<div><span>Peso corporeo</span><b>${L.fmt(r.peso.da)} → ${L.fmt(r.peso.a)} kg</b></div>` : ''}
       <div><span>Record personali</span><b>🏆 ${r.record.length}</b></div>
+      ${r.fatica.length ? `<div><span>Settimane di fatica (escluse dai confronti)</span><b>${r.fatica.map(i => esc(lab[i])).join(', ')}</b></div>` : ''}
     </div>
     ${top.length ? `<div class="sez">I migliori progressi (1RM stimato, prima → ultima settimana)</div><div class="lst">${top.map(riga).join('')}</div>` : ''}
     ${giu.length ? `<div class="sez">Da tenere d'occhio</div><div class="lst">${giu.map(riga).join('')}</div>` : ''}
@@ -227,7 +230,7 @@ function rigaDrop(kgVal, kgPh, repVal, repPh) {
 
 function renderEsercizio(k) {
   const sd = sed(), ex = sd.esercizi[k], cur = ex.weeks[W];
-  const sg = L.suggerisci(ex, W, sd.settimane); SUG = sg;
+  const sg = L.suggerisci(ex, W, sd.settimane, fatica()); SUG = sg;
   const prev = L.compilate(ex, W)[0];
   const filled = !L.isEmpty(cur);
   const ck = filled ? L.espandi(L.leggiKg(cur.peso).v, sg.n) : [];
@@ -369,7 +372,7 @@ function riepilogo(s, w, min) {
   const sd = D().sedute[s];
   let su = 0, ug = 0, giu = 0;
   sd.esercizi.forEach((_, k) => {
-    const r = L.confronta(sd, k, w); if (!r || r.d == null) return;
+    const r = L.confronta(sd, k, w, fatica()); if (!r || r.d == null) return;
     if (r.d > 1) su++; else if (r.d < -1) giu++; else ug++;
   });
   const rpe = L.toNum(((sd.sessione || [])[w] || {}).rpe);
@@ -445,16 +448,16 @@ function renderProg() {
   sedute.forEach((sd, s) => {
     let blocco = '';
     sd.esercizi.forEach((ex, k) => {
-      const r = L.confronta(sd, k, W); if (!r) return;
+      const r = L.confronta(sd, k, W, fatica()); if (!r) return;
       const e = L.esito(r);
       const b = { st: '<span class="badge b-st">⏸ stallo</span>', nuovo: '<span class="badge b-eq">nuovo</span>',
         up: `<span class="badge b-up">↑ ${r.d?.toFixed(0)}%</span>`, dn: `<span class="badge b-dn">↓ ${Math.abs(r.d || 0).toFixed(0)}%</span>`,
-        eq: '<span class="badge b-eq">= stabile</span>' }[e];
-      if (e === 'st') st++; else if (e === 'up') su++; else if (e === 'dn') giu++; else if (e === 'eq') ug++;
+        eq: '<span class="badge b-eq">= stabile</span>', fat: '<span class="badge b-fat">😮‍💨 fatica</span>' }[e];
+      if (e === 'fat') ug++; else if (e === 'st') st++; else if (e === 'up') su++; else if (e === 'dn') giu++; else if (e === 'eq') ug++;
       const id = s + '_' + k, aperto = GRAF.has(id);
       const pr = L.isRecord(ex, W, sd.settimane) ? ' 🏆' : '';
       blocco += `<div class="li" data-a="graf" data-id="${id}"><div class="n"><b>${esc(ex.nome)}${pr}</b><span>${esc(r.cur.peso)} kg × ${esc(r.cur.reps)}${r.man ? ' · scritto a mano' : ''}</span></div>${b}</div>` +
-        (aperto ? `<div class="lgx">${lineaSVG(L.serie1RM(sd, k), sd.settimane.length, { lab: sd.settimane })}
+        (aperto ? `<div class="lgx">${lineaSVG(L.serie1RM(sd, k, fatica()), sd.settimane.length, { lab: sd.settimane })}
           <div class="nota2">Linea = 1RM stimato · numero = peso più alto · viola = scarico · sbiadito = scritto a mano</div></div>` : '');
     });
     if (blocco) righe += `<div class="sez">Seduta ${esc(sd.id)} · ${esc(sd.focus)}</div><div class="lst">${blocco}</div>`;
@@ -463,7 +466,8 @@ function renderProg() {
   const zona = { rosso: '🔴 salto troppo grande: rischio sovraccarico', arancio: '🟠 carico in salita, occhio al recupero', verde: '🟢 zona giusta', basso: '⚪ settimana leggera' }[rc.zona] || '';
   const sonno = L.sonnoMedio(sedute), peso = L.pesoCorporeo(sedute);
   $('#main').innerHTML = `
-    <div class="sez">${esc(lab[W])}${L.isScaricoLabel(lab[W]) ? ' (scarico)' : ''} · rispetto alla settimana prima</div>
+    <div class="sez">${esc(lab[W])}${L.isScaricoLabel(lab[W]) ? ' (scarico)' : fatica().has(W) ? ' (fatica)' : ''} · rispetto alla settimana prima</div>
+    ${fatica().has(W) ? '<div class="avviso"><b>😮‍💨 Settimana di fatica</b><span>Carichi più bassi previsti: i cali di questa settimana non contano.</span></div>' : ''}
     <div class="kpi"><div><b class="verde">${su}</b><span>↑ migliorati</span></div><div><b>${ug}</b><span>= stabili</span></div><div><b class="rosso">${giu}</b><span>↓ calati</span></div></div>
     ${st ? `<div class="nota2">⏸ ${st} ${st === 1 ? 'esercizio fermo' : 'esercizi fermi'} da 3 sedute.</div>` : ''}
     ${righe || '<div class="vuoto">Nessun esercizio compilato in questa settimana.</div>'}
@@ -577,6 +581,11 @@ const AZ = {
     if (!confirm('Riaprire la scheda e continuare ad allenarti?')) return;
     accoda({ t: 'conclusa', w: 0, on: false }); VEDI = false; scegli(); render(); scrollTo(0, 0);
   },
+  fatica() {
+    const on = !fatica().has(W), nome = sed().settimane[W];
+    if (on && !confirm(`Segnare ${nome} come settimana di fatica?\nSuggerimenti circa −10%, nessuna progressione; i cali non contano e la settimana dopo riparte dai carichi di prima.`)) return;
+    flush(); accoda({ t: 'fatica', w: W, on }); MENU = false; MSGSESS = on ? `😮‍💨 ${esc(nome)}: settimana di fatica` : ''; render();
+  },
   piuSett() {
     const n = D().sedute[0].settimane.length + 1;
     if (!confirm(`Aggiungere WEEK ${n} al foglio?\nCopia i target dell'ultima settimana normale (il PT li può cambiare sul foglio).`)) return;
@@ -586,7 +595,7 @@ const AZ = {
   },
   async condividi(b) {
     const c = conclusa(), lab = D().sedute[0].settimane;
-    const t = L.testoRiepilogo(D().scheda, lab, c.w, L.riepilogoScheda(D().sedute, c.w, chiuse()));
+    const t = L.testoRiepilogo(D().scheda, lab, c.w, L.riepilogoScheda(D().sedute, c.w, chiuse(), fatica()));
     try { if (navigator.share) { await navigator.share({ text: t }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(t); b.textContent = '✓ Copiato: incollalo su WhatsApp'; } catch (e) { prompt('Copia il riepilogo:', t); }
   },
