@@ -2,7 +2,7 @@
 // Con rete: file sempre freschi dal sito (così un aggiornamento si vede subito e i file non si mischiano
 // tra versioni); se la rete non risponde entro 3 s o manca, si usa la copia salvata.
 // Le chiamate al Google Foglio non passano mai dalla cache.
-const VERSIONE = 'v202612291732';
+const VERSIONE = 'v202612301656';
 const CACHE = 'allenamento-' + VERSIONE;
 const FILE = ['./', './index.html', './css/app.css', './js/app.js', './js/logica.js', './js/sync.js',
   './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
