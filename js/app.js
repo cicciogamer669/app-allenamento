@@ -2,6 +2,7 @@ import * as L from './logica.js';
 import { S as SY, avvia, accoda, sincronizza, impostaChiave, leggi, scrivi } from './sync.js';
 
 const $ = s => document.querySelector(s);
+const inCima = () => { $('#app').scrollTop = 0; };       // scorre #app, non la pagina
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const NOTE_RAPIDE = ['RIR 0', 'RIR 1', 'RIR 2', 'dolore', 'tecnica'];
 // icone (tratto 2px, stile iOS): ic('flag'), ic('trash', 'rosso')…
@@ -47,6 +48,8 @@ const sed = () => D().sedute[S];
 const chiuse = () => new Set(D().stato.chiuse || []);
 const chiaveB = (s, e, w) => [D().scheda, s, e, w].join('|');
 const bozza = (s, e, w) => { const b = BOZZE[chiaveB(s, e, w)]; return L.bozzaViva(b) ? b : null; };
+// pallino giallo: solo se c'è davvero qualcosa di fatto (non se hai solo toccato i kg o cancellato le reps)
+const aMeta = (s, e, w) => { const b = bozza(s, e, w); return !!b && (b.righe.some(r => r.rp) || !L.isEmpty(D().sedute[s].esercizi[e].weeks[w])); };
 const salvaBozze = () => scrivi(SY.demo ? 'bozze-demo' : 'bozze', BOZZE);
 // ultima bozza con almeno una serie fatta (di una seduta, o di tutte), se la seduta non è stata chiusa
 const bozzaRecente = s => Object.entries(BOZZE).filter(([k, b]) => k === chiaveB(b.s, b.e, b.w) && L.bozzaViva(b) && (s == null || b.s === s) &&
@@ -261,8 +264,8 @@ function renderPager() {
   const es = sed().esercizi;
   return `<div class="pager"><button class="nav" data-a="vai" data-i="${IDX - 1}" ${IDX <= 0 ? 'disabled' : ''}>‹</button>
     <div class="dots">${es.map((e, k) => {
-      const ok = fatto(S, k, W), meta = !ok && bozza(S, k, W);
-      return `<button class="${ok ? 'f' : meta ? 'meta' : ''}${k === IDX ? ' cur' : ''}" data-a="vai" data-i="${k}">${ok ? '✓' : k + 1}</button>`;
+      const ok = fatto(S, k, W), amezzo = !ok && aMeta(S, k, W);
+      return `<button class="${ok ? 'f' : amezzo ? 'amezzo' : ''}${k === IDX ? ' cur' : ''}" data-a="vai" data-i="${k}">${ok ? '✓' : k + 1}</button>`;
     }).join('')}</div>
     <button class="nav" data-a="vai" data-i="${IDX + 1}" ${IDX >= es.length - 1 ? 'disabled' : ''}>›</button></div>`;
 }
@@ -388,7 +391,7 @@ function vai(k) {
   const n = sed().esercizi.length;
   if (k < 0 || k >= n || k === IDX) return;
   flush(); recStop(); MSG = '';
-  IDX = k; renderOggi(); scrollTo(0, 0);
+  IDX = k; renderOggi(); inCima();
   const c = $('#card'); if (c) c.classList.add('entra');
 }
 
@@ -583,8 +586,8 @@ function renderStor() {
 
 // ================= AZIONI =================
 const AZ = {
-  pickS(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; const m = bozzaRecente(S); W = m ? m.w : L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = m ? m.e : primoNonFatto(S, W); render(); scrollTo(0, 0); },
-  pickW(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = primoNonFatto(S, W); render(); scrollTo(0, 0); },
+  pickS(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; S = +b.dataset.i; const m = bozzaRecente(S); W = m ? m.w : L.primaSettimanaLibera(D().sedute, S, chiuse()); IDX = m ? m.e : primoNonFatto(S, W); render(); inCima(); },
+  pickW(b) { VEDI = true; flush(); recStop(); MSG = ''; MSGSESS = ''; W = +b.dataset.i; IDX = primoNonFatto(S, W); render(); inCima(); },
   vai(b) { vai(+b.dataset.i); },
   menu() { MENU = !MENU; const m = document.querySelector('.smenu'); if (m) m.hidden = !MENU; const b = document.querySelector('.sess .menu'); if (b) b.innerHTML = ic(MENU ? 'close' : 'menu'); },
   pm(b) {
@@ -626,7 +629,7 @@ const AZ = {
     if (!salva(false)) return;
     recStop();
     const nx = prossimo();
-    if (nx >= 0 && nx !== IDX) { const m = MSG; IDX = nx; renderOggi(); MSG = ''; flash(m); scrollTo(0, 0); }
+    if (nx >= 0 && nx !== IDX) { const m = MSG; IDX = nx; renderOggi(); MSG = ''; flash(m); inCima(); }
     else { renderOggi(); MSG = ''; }
   },
   recT() { recT(); },
@@ -643,7 +646,7 @@ const AZ = {
     if (!confirm(`Segnare la Seduta ${sed().id} (${sed().settimane[W]}) come da recuperare?`)) return;
     flush(); accoda({ t: 'saltata', s: S, w: W, on: true }); MENU = false; render();
   },
-  vaiSalt() { VEDI = true; const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = primoNonFatto(S, W); render(); scrollTo(0, 0); },
+  vaiSalt() { VEDI = true; const st = D().stato.saltata; if (!st) return; flush(); S = st.s; W = st.w; IDX = primoNonFatto(S, W); render(); inCima(); },
   annullaSalt() {
     if (!confirm('Togliere la seduta da recuperare?')) return;
     flush(); const st = D().stato.saltata; accoda({ t: 'saltata', s: st.s, w: st.w, on: false }); render();
@@ -661,11 +664,11 @@ const AZ = {
     flush(); recStop();
     if (TIMER) stopT();
     accoda({ t: 'conclusa', w, on: true, quando: Date.now() });
-    VEDI = false; MENU = false; MSG = ''; MSGSESS = ''; TAB = 'oggi'; render(); scrollTo(0, 0);
+    VEDI = false; MENU = false; MSG = ''; MSGSESS = ''; TAB = 'oggi'; render(); inCima();
   },
   riapriScheda() {
     if (!confirm('Riaprire la scheda e continuare ad allenarti?')) return;
-    accoda({ t: 'conclusa', w: 0, on: false }); VEDI = false; scegli(); render(); scrollTo(0, 0);
+    accoda({ t: 'conclusa', w: 0, on: false }); VEDI = false; scegli(); render(); inCima();
   },
   fatica() {
     const on = !fatica().has(W), nome = sed().settimane[W];
@@ -685,8 +688,8 @@ const AZ = {
     try { if (navigator.share) { await navigator.share({ text: t }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(t); b.textContent = '✓ Copiato: incollalo su WhatsApp'; } catch (e) { prompt('Copia il riepilogo:', t); }
   },
-  vediSedute() { VEDI = true; scegli(); render(); scrollTo(0, 0); },
-  vediFine() { flush(); recStop(); VEDI = false; render(); scrollTo(0, 0); },
+  vediSedute() { VEDI = true; scegli(); render(); inCima(); },
+  vediFine() { flush(); recStop(); VEDI = false; render(); inCima(); },
   graf(b) { const id = b.dataset.id; GRAF.has(id) ? GRAF.delete(id) : GRAF.add(id); renderProg(); },
   apriDa(b) { VEDI = true; S = +b.dataset.s; W = +b.dataset.w; IDX = primoNonFatto(S, W); MSG = ''; MSGSESS = ''; tab('oggi'); },
   tab(b) { tab(b.dataset.t); },
@@ -706,7 +709,7 @@ const AZ = {
   senzaDemo() { location.href = location.pathname; },
   noGuida() { sessionStorage.setItem('guida-no', '1'); renderOggi(); },
 };
-function tab(t) { flush(); recStop(); TAB = t; render(); scrollTo(0, 0); }
+function tab(t) { flush(); recStop(); TAB = t; render(); inCima(); }
 function flash(m) { const st = $('#st'); if (st) { st.innerHTML = m + ' · prossimo esercizio'; st.classList.add('flash'); } }
 
 document.addEventListener('click', e => {
@@ -717,6 +720,19 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   if (e.target.closest('#card')) { DIRTY = true; if (e.target.dataset.f === 'rp') colora(e.target); }
 });
+// tastiera aperta: la barra in basso si nasconde; quando si chiude, iOS può lasciare la pagina spostata → si rimette a posto
+function tastiera() {
+  const a = document.activeElement, on = !!a && a.tagName === 'INPUT';
+  if (document.body.classList.contains('scrive') === on) return;
+  document.body.classList.toggle('scrive', on);
+  if (!on) window.scrollTo(0, 0);
+}
+const tastieraTra = () => setTimeout(tastiera, 80);       // passando da un campo all'altro non deve lampeggiare
+document.addEventListener('focusin', tastiera);
+document.addEventListener('focusout', tastieraTra);
+document.addEventListener('click', tastieraTra);          // un campo tolto dallo schermo non sempre avvisa
+if (window.visualViewport) visualViewport.addEventListener('resize', tastieraTra);
+
 // salvataggio automatico quando l'app va in background o si chiude
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 window.addEventListener('pagehide', flush);
