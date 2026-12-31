@@ -94,6 +94,7 @@ async function start() {
     return sincronizza({ forza: true });
   }
   scegli(); render();
+  recRiprendi(await leggi(chiaveRec()));
   sincronizza();
 }
 
@@ -454,50 +455,103 @@ function recSec(s) {
 }
 const mmss = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 function recLabel(s) { const t = recSec(s); return t ? mmss(t) : s; }
-// iPhone: il suono parte solo se l'audio è stato sbloccato da un tocco → si prepara quando avvii il recupero
+// Il suono NON parte da un timer JavaScript (in background si ferma e ripartirebbe in ritardo): i 3 bip si
+// prenotano subito sull'orologio audio. Se quell'orologio si è fermato (app in background) si riprenotano
+// sull'ora vera; se il recupero è già finito si annullano: meglio niente suono che un suono a caso.
 let AC = null;
-function preparaAudio() {
+let BIP = null;                // bip prenotati { t: ora di AC, suoni: [oscillatori] }
+function preparaAudio() {      // iPhone: l'audio si sblocca solo con un tocco → si prepara quando avvii il recupero
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'transient';   // sopra la musica, senza fermarla
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    AC.resume();
-    nota(0, 0.01, 0);
+    AC.resume().catch(() => {});
+    nota(AC.currentTime, 0.01, 0);
   } catch (e) {}
 }
-function nota(tra, durata, vol) {
-  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + tra;
+function nota(t, durata, vol) {
+  const o = AC.createOscillator(), g = AC.createGain();
   o.frequency.value = 880; g.gain.value = vol; o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + durata);
+  return o;
 }
-function suona() {
-  if (!AC) return;
-  const bip = () => [0, 0.3, 0.6].forEach(t => nota(t, 0.18, 0.6));
-  try { AC.state === 'running' ? bip() : AC.resume().then(bip).catch(() => {}); } catch (e) {}
+function annullaBip() {
+  if (BIP) BIP.suoni.forEach(o => { try { o.stop(); o.disconnect(); } catch (e) {} });
+  BIP = null;
 }
+// tiene i bip prenotati esattamente su RT.end
+function allineaBip() {
+  if (!RT || !AC) return;
+  const manca = (RT.end - Date.now()) / 1000, t = AC.currentTime + manca;
+  if (manca <= 0) {                                        // finito: se i bip dovevano già suonare e non l'hanno fatto, via
+    if (BIP && BIP.t - t > 0.3) annullaBip();
+    return;
+  }
+  if (AC.state !== 'running') AC.resume().catch(() => {});
+  if (BIP && Math.abs(BIP.t - t) < 0.1) return;
+  annullaBip();
+  try { BIP = { t, suoni: [0, 0.3, 0.6].map(d => nota(t + d, 0.18, 0.6)) }; } catch (e) {}
+}
+// durante il recupero lo schermo resta acceso: con lo schermo bloccato iOS ferma l'app e il suono non parte
+let LUCE = null;
+async function tieniAcceso() {
+  if (LUCE || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!RT || RT.done || LUCE) { l.release(); return; }
+    LUCE = l; l.addEventListener('release', () => { if (LUCE === l) LUCE = null; });
+  } catch (e) {}
+}
+function lasciaSpegnere() { const l = LUCE; LUCE = null; if (l) l.release().catch(() => {}); }
+
+const chiaveRec = () => SY.demo ? 'recupero-demo' : 'recupero';
 function recT() {
   if (RT) { recStop(); return; }                // secondo tocco = stop
   preparaAudio();
   const t = recSec(sed().esercizi[IDX].rec) || 120;
-  RT = { end: Date.now() + t * 1000, int: setInterval(recTick, 250), done: false };
+  recAvvia(Date.now() + t * 1000);
+  scrivi(chiaveRec(), { end: RT.end, scheda: D().scheda, s: S, e: IDX, w: W }).catch(() => {});
+}
+function recAvvia(end) {
+  RT = { end, int: setInterval(recTick, 250), done: end <= Date.now() };
+  if (!RT.done) tieniAcceso();
   recTick();
+}
+// iOS ha chiuso l'app durante il recupero: si riprende dal tempo giusto (dopo 5 min dalla fine non serve più)
+function recRiprendi(r) {
+  if (!r) return;
+  if (r.scheda !== D().scheda || Date.now() - r.end > 300000 || !D().sedute[r.s]?.esercizi[r.e]?.weeks[r.w]) { scrivi(chiaveRec(), null).catch(() => {}); return; }
+  S = r.s; W = r.w; IDX = r.e;
+  render();
+  if ($('#rt')) recAvvia(r.end);
 }
 function recTick() {
   const b = $('#rt'); if (!RT) return;
   if (!b) { recStop(); return; }
-  const left = Math.round((RT.end - Date.now()) / 1000);
-  if (left > 0) { b.className = 'rt run'; b.innerHTML = ic('timer') + '<span>' + mmss(left) + '</span>'; return; }
-  b.className = 'rt go'; b.innerHTML = '<span>VAI +' + mmss(-left) + '</span>';
+  allineaBip();
+  const ms = RT.end - Date.now();
+  if (ms > 0) { b.className = 'rt run'; b.innerHTML = ic('timer') + '<span>' + mmss(Math.ceil(ms / 1000)) + '</span>'; return; }
+  b.className = 'rt go'; b.innerHTML = '<span>VAI +' + mmss(Math.floor(-ms / 1000)) + '</span>';
   if (!RT.done) {
     RT.done = true;
-    try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
-    suona();
+    lasciaSpegnere();
+    if (ms > -1500) try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
   }
 }
 function recStop() {
   if (!RT) return;
   clearInterval(RT.int); RT = null;
+  annullaBip(); lasciaSpegnere();
+  scrivi(chiaveRec(), null).catch(() => {});
   const b = $('#rt'), ex = sed().esercizi[IDX];
   if (b && ex) { b.className = 'rt'; b.innerHTML = ic('timer') + '<span>' + (ex.rec ? recLabel(ex.rec) : '2:00') + '</span>'; }
 }
+// app riaperta: subito il tempo giusto, senza aspettare il prossimo giro
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !RT) return;
+  recTick();
+  if (RT && !RT.done) tieniAcceso();
+});
+// dopo una riapertura l'audio è di nuovo bloccato: basta un tocco qualsiasi per riaverlo
+document.addEventListener('click', () => { if (RT && !RT.done && (!AC || AC.state !== 'running')) { preparaAudio(); allineaBip(); } }, true);
 
 // ---------- PROGRESSI ----------
 function lineaSVG(pts, n, o = {}) {
@@ -751,5 +805,15 @@ document.addEventListener('touchend', e => {
 
 window.onerror = (m, s, l) => { const el = $('#main'); if (el) el.insertAdjacentHTML('afterbegin', `<div class="err">Errore: ${esc(m)} (riga ${l})</div>`); };
 
-if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
+  // qui i file dell'app sono già tutti caricati: una versione nuova può prendere il posto della vecchia
+  const attiva = w => { if (w && w.state === 'installed') w.postMessage('attiva'); };
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    attiva(reg.waiting);
+    const segui = w => w && w.addEventListener('statechange', () => attiva(w));
+    segui(reg.installing);
+    reg.addEventListener('updatefound', () => segui(reg.installing));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
 start();
