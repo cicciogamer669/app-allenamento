@@ -2,7 +2,7 @@
 // Ogni versione ha la sua copia completa, scaricata tutta insieme: i file di versioni diverse non si mischiano.
 // La versione nuova si scarica in background e si usa dall'apertura successiva.
 // Le chiamate al Google Foglio non passano mai dalla cache.
-const VERSIONE = 'v202612301656';
+const VERSIONE = 'v202612311526';
 const CACHE = 'allenamento-' + VERSIONE;
 const FILE = ['./', './index.html', './css/app.css', './js/app.js', './js/logica.js', './js/sync.js',
   './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
